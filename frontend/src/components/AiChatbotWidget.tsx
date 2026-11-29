@@ -170,7 +170,7 @@ export function AiChatbotWidget() {
   return (
     <>
       {/* Floating Trigger Button (Bottom-Right) */}
-      <div className="fixed bottom-6 right-6 z-50">
+      <div className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-50">
         {!isOpen ? (
           <button
             onClick={() => setIsOpen(true)}
@@ -190,7 +190,7 @@ export function AiChatbotWidget() {
 
       {/* Floating Chatbot Window */}
       {isOpen && (
-        <div className="fixed bottom-6 right-6 w-96 sm:w-[420px] h-[580px] max-h-[calc(100vh-100px)] bg-white rounded-2xl shadow-2xl border border-gray-200 z-50 flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-6 duration-200">
+        <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:bottom-6 sm:right-6 sm:w-[420px] h-[75vh] sm:h-[580px] max-h-[calc(100vh-5rem)] bg-white rounded-2xl shadow-2xl border border-gray-200 z-50 flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-6 duration-200">
           {/* Header */}
           <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white p-3.5 flex items-center justify-between border-b border-indigo-900/40 select-none">
             <div className="flex items-center space-x-2.5">

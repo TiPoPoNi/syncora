@@ -178,8 +178,8 @@ export function AiAssistantPanel({ projectId, projectName }: AiAssistantPanelPro
             <Bot className="w-8 h-8 text-indigo-400 animate-pulse" />
           </div>
           <div>
-            <div className="flex items-center space-x-2">
-              <h2 className="text-xl font-black tracking-tight">AI Project Management Assistant</h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-lg sm:text-xl font-black tracking-tight">AI Project Management Assistant</h2>
               <span className="px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
                 Grounded & Explainable
               </span>
@@ -190,7 +190,7 @@ export function AiAssistantPanel({ projectId, projectName }: AiAssistantPanelPro
           </div>
         </div>
 
-        <div className="flex items-center space-x-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <button
             onClick={() => setShowScenarioModal(true)}
             className="flex items-center px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition shadow-lg shadow-indigo-600/30 hover:scale-[1.02] active:scale-[0.98]"
@@ -199,9 +199,9 @@ export function AiAssistantPanel({ projectId, projectName }: AiAssistantPanelPro
             Hypothetical What-If Simulation
           </button>
 
-          <div className="bg-white/10 backdrop-blur-md px-3 py-2 rounded-xl text-xs text-slate-300 border border-white/10 flex items-center space-x-2">
-            <div className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-            <span>Provider: <strong className="text-white">{status?.provider || 'Mock Provider'}</strong></span>
+          <div className="bg-white/10 backdrop-blur-md px-3 py-2 rounded-xl text-xs text-slate-300 border border-white/10 flex items-center space-x-2 max-w-full">
+            <div className="w-2 h-2 rounded-full bg-emerald-400 animate-ping shrink-0" />
+            <span className="truncate">Provider: <strong className="text-white">{status?.provider || 'Mock Provider'}</strong></span>
           </div>
         </div>
       </div>
@@ -335,12 +335,12 @@ export function AiAssistantPanel({ projectId, projectName }: AiAssistantPanelPro
               onChange={(e) => setInputPrompt(e.target.value)}
               placeholder="Ask questions about critical paths, slack, vendor delays, optimizer rationale..."
               disabled={loading}
-              className="flex-1 bg-white border border-gray-300 rounded-xl px-4 py-2.5 text-sm text-gray-900 focus:outline-hidden focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 shadow-2xs"
+              className="flex-1 min-w-0 bg-white border border-gray-300 rounded-xl px-3 sm:px-4 py-2.5 text-sm text-gray-900 focus:outline-hidden focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 shadow-2xs"
             />
             <button
               type="submit"
               disabled={loading || !inputPrompt.trim()}
-              className="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-xl font-bold text-sm shadow-sm transition flex items-center disabled:opacity-50"
+              className="bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 sm:px-5 py-2.5 rounded-xl font-bold text-sm shadow-sm transition flex items-center shrink-0 disabled:opacity-50"
             >
               <Send className="w-4 h-4 mr-1.5" />
               Send
@@ -355,8 +355,8 @@ export function AiAssistantPanel({ projectId, projectName }: AiAssistantPanelPro
 
       {/* Hypothetical What-If Scenario Simulation Modal */}
       {showScenarioModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full border border-gray-200 p-6 space-y-5 animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto border border-gray-200 p-4 sm:p-6 space-y-5 animate-in fade-in duration-150">
             <div className="flex items-center justify-between border-b pb-4">
               <div className="flex items-center space-x-3">
                 <div className="p-2.5 bg-indigo-50 rounded-xl text-indigo-600">

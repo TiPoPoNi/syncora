@@ -388,7 +388,7 @@ export function Clients() {
   };
 
   return (
-    <div className="p-8 space-y-6 max-w-7xl mx-auto pb-28">
+    <div className="space-y-6 max-w-7xl mx-auto pb-24">
       {/* Top Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>

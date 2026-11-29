@@ -8,6 +8,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useTheme, ThemeMode, TextSize, DisplayDensity, UserPreferences } from '../context/ThemeContext';
 import { Button, Input, Alert, Modal, Badge } from '../components/ui';
+import { api } from '../services/api';
 
 interface UserProfileData {
   userId: number;
@@ -136,26 +137,20 @@ export function Settings() {
     if (!token) return;
     setProfileLoading(true);
     try {
-      const res = await fetch('/api/users/me/profile', {
-        headers: { Authorization: `Bearer ${token}` },
+      const res = await api.get<UserProfileData>('/users/me/profile');
+      const data = res.data;
+      setProfile(data);
+      setFormData({
+        fullName: data.fullName || '',
+        phone: data.phone || '',
+        jobTitle: data.jobTitle || '',
+        department: data.department || '',
+        workEmail: data.email || '',
+        avatarUrl: data.avatarUrl || '',
+        submissionComment: '',
       });
-      if (res.ok) {
-        const data: UserProfileData = await res.json();
-        setProfile(data);
-        setFormData({
-          fullName: data.fullName || '',
-          phone: data.phone || '',
-          jobTitle: data.jobTitle || '',
-          department: data.department || '',
-          workEmail: data.email || '',
-          avatarUrl: data.avatarUrl || '',
-          submissionComment: '',
-        });
-      } else {
-        setProfileError('Failed to load user profile.');
-      }
     } catch (err) {
-      setProfileError('An unexpected error occurred while loading profile.');
+      setProfileError('Failed to load user profile.');
     } finally {
       setProfileLoading(false);
     }
@@ -166,13 +161,8 @@ export function Settings() {
     if (!token) return;
     setLoadingRequests(true);
     try {
-      const res = await fetch('/api/users/me/profile/change-requests', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setRequests(data);
-      }
+      const res = await api.get<ProfileChangeRequest[]>('/users/me/profile/change-requests');
+      setRequests(Array.isArray(res.data) ? res.data : []);
     } catch (err) {
       console.error('Failed to load profile change requests:', err);
     } finally {
@@ -252,34 +242,22 @@ export function Settings() {
     setProfileSuccess(null);
 
     try {
-      const res = await fetch('/api/users/me/profile/change-requests', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          proposedFullName: formData.fullName.trim() || null,
-          proposedPhone: formData.phone.trim() || null,
-          proposedJobTitle: formData.jobTitle.trim() || null,
-          proposedDepartment: formData.department.trim() || null,
-          proposedWorkEmail: formData.workEmail.trim() || null,
-          proposedAvatarUrl: formData.avatarUrl.trim() || null,
-          submissionComment: formData.submissionComment.trim() || null,
-        }),
+      await api.post('/users/me/profile/change-requests', {
+        proposedFullName: formData.fullName.trim() || null,
+        proposedPhone: formData.phone.trim() || null,
+        proposedJobTitle: formData.jobTitle.trim() || null,
+        proposedDepartment: formData.department.trim() || null,
+        proposedWorkEmail: formData.workEmail.trim() || null,
+        proposedAvatarUrl: formData.avatarUrl.trim() || null,
+        submissionComment: formData.submissionComment.trim() || null,
       });
 
-      const data = await res.json();
-      if (res.ok) {
-        setProfileSuccess(t('settings.profile.successSubmitted'));
-        setShowReviewModal(false);
-        fetchProfile();
-        fetchRequests();
-      } else {
-        setProfileError(data.message || 'Failed to submit profile changes.');
-      }
-    } catch (err) {
-      setProfileError('Network error while submitting change request.');
+      setProfileSuccess(t('settings.profile.successSubmitted'));
+      setShowReviewModal(false);
+      fetchProfile();
+      fetchRequests();
+    } catch (err: any) {
+      setProfileError(err?.response?.data?.message || 'Failed to submit profile changes.');
     } finally {
       setSubmittingRequest(false);
     }
@@ -291,24 +269,14 @@ export function Settings() {
     setVerifyError(null);
     setVerifySuccess(null);
     try {
-      const res = await fetch(`/api/profile-change-requests/${requestId}/verify-email`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ token: verifyTokenInput.trim() }),
+      await api.post(`/profile-change-requests/${requestId}/verify-email`, {
+        token: verifyTokenInput.trim(),
       });
-      const data = await res.json();
-      if (res.ok) {
-        setVerifySuccess('Email address verified successfully. It can now be approved by the organization administrator.');
-        setVerifyTokenInput('');
-        fetchRequests();
-      } else {
-        setVerifyError(data.message || 'Verification token invalid or expired.');
-      }
-    } catch (err) {
-      setVerifyError('Error submitting verification token.');
+      setVerifySuccess('Email address verified successfully. It can now be approved by the organization administrator.');
+      setVerifyTokenInput('');
+      fetchRequests();
+    } catch (err: any) {
+      setVerifyError(err?.response?.data?.message || 'Verification token invalid or expired.');
     }
   };
 
@@ -341,23 +309,11 @@ export function Settings() {
 
     setSecurityLoading(true);
     try {
-      const res = await fetch('/api/auth/change-password', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(securityForm),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setSecuritySuccess(data.message || 'Password changed successfully.');
-        setSecurityForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
-      } else {
-        setSecurityError(data.message || 'Failed to change password.');
-      }
-    } catch (err) {
-      setSecurityError('Network error while updating password.');
+      const res = await api.post('/auth/change-password', securityForm);
+      setSecuritySuccess(res.data?.message || 'Password changed successfully.');
+      setSecurityForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+    } catch (err: any) {
+      setSecurityError(err?.response?.data?.message || 'Failed to change password.');
     } finally {
       setSecurityLoading(false);
     }
@@ -629,7 +585,7 @@ export function Settings() {
                     )}
 
                     {/* Action buttons */}
-                    <div className="flex items-center justify-between pt-4 border-t border-gray-200 dark:border-slate-800">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-gray-200 dark:border-slate-800">
                       <div className="text-xs text-gray-500 dark:text-slate-400">
                         {hasChanges ? (
                           <span className="text-blue-600 dark:text-blue-400 font-medium">
@@ -1281,7 +1237,7 @@ export function Settings() {
         maxWidth="lg"
       >
         <div className="space-y-4">
-          <div className="border border-gray-200 dark:border-slate-800 rounded-lg overflow-hidden">
+          <div className="border border-gray-200 dark:border-slate-800 rounded-lg overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-gray-50 dark:bg-slate-800/70 border-b border-gray-200 dark:border-slate-800">
                 <tr>

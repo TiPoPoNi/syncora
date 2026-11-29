@@ -311,7 +311,7 @@ export function OrganizationSettings() {
   };
 
   const copyToClipboard = (text: string) => {
-    const fullUrl = window.location.origin + text;
+    const fullUrl = window.location.origin + window.location.pathname + '#' + text;
     navigator.clipboard.writeText(fullUrl);
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2000);
@@ -384,7 +384,7 @@ export function OrganizationSettings() {
       )}
 
       {/* Tab Switcher */}
-      <div className="flex border-b border-gray-200 gap-4 text-sm font-semibold">
+      <div className="flex border-b border-gray-200 gap-4 text-sm font-semibold overflow-x-auto whitespace-nowrap no-scrollbar">
         <button
           onClick={() => setActiveMainTab('members')}
           className={`pb-3 px-1 border-b-2 flex items-center gap-2 transition ${
@@ -824,7 +824,7 @@ export function OrganizationSettings() {
 
                     {/* Diff Table */}
                     <div className="p-5 space-y-4">
-                      <div className="border border-gray-200 rounded-xl overflow-hidden">
+                      <div className="border border-gray-200 rounded-xl overflow-x-auto">
                         <table className="w-full text-left text-xs">
                           <thead className="bg-gray-50 border-b border-gray-200 text-gray-500 uppercase tracking-wider font-semibold">
                             <tr>
@@ -1045,7 +1045,7 @@ export function OrganizationSettings() {
                       <input
                         type="text"
                         readOnly
-                        value={window.location.origin + newInviteResult.activationLink}
+                        value={window.location.origin + window.location.pathname + '#' + newInviteResult.activationLink}
                         className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-xs font-mono text-gray-700 select-all"
                       />
                       <button

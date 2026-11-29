@@ -809,17 +809,17 @@ export function Dashboard() {
 
       {/* Secondary Capacity Stats Bar */}
       <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-2xs flex flex-wrap items-center justify-between text-xs text-gray-600 gap-4">
-        <div className="flex items-center gap-6">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="flex items-center gap-2">
             <Briefcase className="w-4 h-4 text-indigo-600" />
             <span><strong>{stats?.totalWorkers ?? 0}</strong> active workforce members</span>
           </div>
-          <span>•</span>
+          <span className="hidden sm:inline">•</span>
           <div className="flex items-center gap-2">
             <Users className="w-4 h-4 text-blue-600" />
             <span><strong>{stats?.totalVendors ?? 0}</strong> registered suppliers</span>
           </div>
-          <span>•</span>
+          <span className="hidden sm:inline">•</span>
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
             <span><strong>{stats?.completedProjects ?? 0}</strong> completed deliverables</span>
@@ -966,7 +966,7 @@ export function Dashboard() {
                       <p className="text-xs text-gray-500">Client: {p.clientName}</p>
                     </div>
 
-                    <div className="flex items-center space-x-6 text-xs flex-1 justify-end">
+                    <div className="flex flex-wrap items-center gap-4 text-xs flex-1 sm:justify-end">
                       <div className="w-36">
                         <div className="flex justify-between text-[10px] font-bold text-gray-500 mb-1">
                           <span>Progress</span>

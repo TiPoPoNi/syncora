@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { 
   LayoutDashboard, FolderKanban, Users, Briefcase, Truck, Calendar, 
   BarChart3, LogOut, Sparkles, Bot, TrendingUp, Building2, ChevronDown, Plus, Check, DollarSign, FileCheck, Share2, Zap,
-  User as UserIcon, Settings as SettingsIcon, Shield as ShieldIcon, Brain
+  User as UserIcon, Settings as SettingsIcon, Shield as ShieldIcon, Brain, Menu, X
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useOrganization } from '../context/OrganizationContext';
@@ -85,7 +85,12 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   const [orgDropdownOpen, setOrgDropdownOpen] = useState(false);
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setMobileNavOpen(false);
+  }, [location.pathname, location.search]);
 
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newOrgName, setNewOrgName] = useState('');
@@ -164,22 +169,46 @@ export function Layout({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="flex h-screen bg-gray-50">
-      <aside className="w-64 bg-white dark:bg-slate-900 border-r border-gray-200 dark:border-slate-800 flex flex-col flex-shrink-0">
-        <Link 
-          to="/" 
-          id="syncora-logo-link"
-          className="h-16 flex items-center px-6 border-b border-gray-200 dark:border-slate-800 gap-3 hover:bg-gray-50/80 dark:hover:bg-slate-800/50 transition-colors group focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
-          title="Return to Dashboard"
-        >
-          <div className="w-8 h-8 rounded-lg bg-blue-600 group-hover:bg-blue-700 transition-colors flex items-center justify-center text-white shadow-sm shadow-blue-500/20">
-            <Zap className="w-4 h-4 fill-white" />
-          </div>
-          <div>
-            <span className="text-xl font-black text-gray-900 dark:text-white tracking-tight group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">SYNCORA</span>
-            <span className="block text-[8px] font-bold text-blue-600 dark:text-blue-400 tracking-wider uppercase -mt-0.5">Plan • Coordinate • Deliver</span>
-          </div>
-        </Link>
+    <div className="flex h-screen bg-gray-50 dark:bg-slate-950 overflow-hidden">
+      {/* Mobile Sidebar Backdrop */}
+      {mobileNavOpen && (
+        <div
+          className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px] z-40 lg:hidden"
+          onClick={() => setMobileNavOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 w-64 bg-white dark:bg-slate-900 border-r border-gray-200 dark:border-slate-800 flex flex-col flex-shrink-0 transform transition-transform duration-200 ease-in-out lg:static lg:translate-x-0 ${
+          mobileNavOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
+        }`}
+      >
+        <div className="h-16 flex items-center justify-between px-5 border-b border-gray-200 dark:border-slate-800">
+          <Link 
+            to="/" 
+            id="syncora-logo-link"
+            onClick={() => setMobileNavOpen(false)}
+            className="flex items-center gap-3 hover:opacity-90 transition-opacity group focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
+            title="Return to Dashboard"
+          >
+            <div className="w-8 h-8 rounded-lg bg-blue-600 group-hover:bg-blue-700 transition-colors flex items-center justify-center text-white shadow-sm shadow-blue-500/20">
+              <Zap className="w-4 h-4 fill-white" />
+            </div>
+            <div>
+              <span className="text-xl font-black text-gray-900 dark:text-white tracking-tight group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">SYNCORA</span>
+              <span className="block text-[8px] font-bold text-blue-600 dark:text-blue-400 tracking-wider uppercase -mt-0.5">Plan • Coordinate • Deliver</span>
+            </div>
+          </Link>
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(false)}
+            className="lg:hidden p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-slate-800"
+            aria-label="Close navigation menu"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
         <nav className="flex-1 overflow-y-auto py-3 px-3 space-y-4">
           {navGroups.map((group) => (
             <div key={group.title}>
@@ -196,10 +225,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     <li key={item.path}>
                       <Link
                         to={item.path}
+                        onClick={() => setMobileNavOpen(false)}
                         className={`flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium transition border-l-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                           isActive 
-                            ? 'bg-blue-50 text-blue-700 font-bold border-blue-600 shadow-2xs' 
-                            : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900 border-transparent'
+                            ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-400 font-bold border-blue-600 shadow-2xs' 
+                            : 'text-gray-600 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-slate-800 hover:text-gray-900 border-transparent'
                         }`}
                       >
                         <item.icon className={`w-4 h-4 flex-shrink-0 ${isActive ? 'text-blue-600' : 'text-gray-400'}`} />
@@ -215,24 +245,33 @@ export function Layout({ children }: { children: React.ReactNode }) {
       </aside>
       
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        <header className="h-16 bg-white border-b border-gray-200 flex items-center justify-between px-8">
-          <div className="flex items-center gap-6">
-            <h1 className="text-xl font-bold text-gray-900 tracking-tight">
+        <header className="h-16 bg-white dark:bg-slate-900 border-b border-gray-200 dark:border-slate-800 flex items-center justify-between px-3 sm:px-6 lg:px-8 gap-2">
+          <div className="flex items-center gap-2 sm:gap-4 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              className="lg:hidden p-2 -ml-1 rounded-lg text-gray-600 dark:text-slate-300 hover:bg-gray-100 dark:hover:bg-slate-800 shrink-0"
+              aria-label="Open navigation menu"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+
+            <h1 className="text-base sm:text-xl font-bold text-gray-900 dark:text-white tracking-tight truncate max-w-[130px] sm:max-w-xs md:max-w-md">
               {getPageTitle()}
             </h1>
 
             {/* Organization Switcher Dropdown */}
-            <div className="relative">
+            <div className="relative shrink-0">
               <button
                 onClick={() => setOrgDropdownOpen(!orgDropdownOpen)}
-                className="flex items-center gap-2 px-3 py-1.5 bg-gray-50 border border-gray-300 rounded-lg hover:bg-gray-100 transition text-sm"
+                className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1.5 bg-gray-50 dark:bg-slate-800 border border-gray-300 dark:border-slate-700 rounded-lg hover:bg-gray-100 dark:hover:bg-slate-700 transition text-xs sm:text-sm"
               >
-                <Building2 className="w-4 h-4 text-blue-600" />
-                <span className="font-semibold text-gray-800 max-w-[160px] truncate">
-                  {currentOrg ? currentOrg.name : 'Select Workspace'}
+                <Building2 className="w-4 h-4 text-blue-600 shrink-0" />
+                <span className="font-semibold text-gray-800 dark:text-slate-200 max-w-[78px] sm:max-w-[160px] truncate">
+                  {currentOrg ? currentOrg.name : 'Workspace'}
                 </span>
                 {currentOrg?.status === 'SUSPENDED' && (
-                  <span className="text-[10px] bg-red-100 text-red-700 px-1.5 py-0.2 rounded font-bold">SUSPENDED</span>
+                  <span className="hidden sm:inline text-[10px] bg-red-100 text-red-700 px-1.5 py-0.2 rounded font-bold">SUSPENDED</span>
                 )}
                 <ChevronDown className="w-4 h-4 text-gray-400" />
               </button>
@@ -298,14 +337,14 @@ export function Layout({ children }: { children: React.ReactNode }) {
             </div>
           </div>
 
-          <div className="flex items-center gap-6">
+          <div className="flex items-center gap-2 sm:gap-5 shrink-0">
             <NotificationBell />
             {/* Top-Right Clickable Profile Dropdown Area */}
-            <div className="relative pl-6 border-l border-gray-200 dark:border-slate-800" ref={profileMenuRef}>
+            <div className="relative pl-2 sm:pl-6 border-l border-gray-200 dark:border-slate-800" ref={profileMenuRef}>
               <button
                 type="button"
                 onClick={() => setProfileDropdownOpen(!profileDropdownOpen)}
-                className="flex items-center gap-3 p-1 rounded-lg hover:bg-gray-100 dark:hover:bg-slate-800 transition focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="flex items-center gap-2 sm:gap-3 p-1 rounded-lg hover:bg-gray-100 dark:hover:bg-slate-800 transition focus:outline-none focus:ring-2 focus:ring-blue-500"
                 aria-expanded={profileDropdownOpen}
                 aria-haspopup="true"
                 id="top-profile-menu-button"
@@ -313,7 +352,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 <div className="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-sm shadow-sm">
                   {user?.username.charAt(0).toUpperCase()}
                 </div>
-                <div className="flex flex-col text-left">
+                <div className="hidden md:flex flex-col text-left">
                   <span className="text-sm font-semibold text-gray-800 dark:text-slate-200 leading-tight">
                     {user?.username}
                   </span>
@@ -321,7 +360,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     {currentOrg?.currentUserRole || currentOrg?.userRole || user?.role}
                   </span>
                 </div>
-                <ChevronDown className="w-4 h-4 text-gray-400 ml-1" />
+                <ChevronDown className="w-4 h-4 text-gray-400" />
               </button>
 
               {profileDropdownOpen && (
@@ -405,7 +444,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
             </div>
           </div>
         </header>
-        <main className="flex-1 overflow-y-auto p-8">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 lg:p-8">
           {children}
         </main>
       </div>

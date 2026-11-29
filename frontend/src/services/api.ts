@@ -48,8 +48,8 @@ api.interceptors.response.use(
       try {
         const mockRes = await handleMockRequest(error.config);
         return mockRes;
-      } catch (e) {
-        return Promise.reject(error);
+      } catch (e: any) {
+        return Promise.reject(e?.response ? e : error);
       }
     }
 

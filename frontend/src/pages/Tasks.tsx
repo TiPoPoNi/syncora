@@ -524,7 +524,7 @@ export function Tasks() {
   }, [tasks, selectedTask, dependencyDetails]);
 
   return (
-    <div className="p-8 space-y-6 max-w-7xl mx-auto">
+    <div className="space-y-6 max-w-7xl mx-auto">
       {/* Top Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -1317,7 +1317,7 @@ export function Tasks() {
                 )}
 
                 {availablePredecessors.length > 0 && (
-                  <div className="flex items-center gap-2 pt-2">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2">
                     <Select
                       value={selectedPredecessorId}
                       onChange={(e) => {

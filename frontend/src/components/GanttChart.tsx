@@ -216,7 +216,7 @@ export function GanttChart({ data }: GanttChartProps) {
       <div className="flex-1 overflow-x-auto overflow-y-auto max-h-[600px] relative">
         <div className="min-w-fit flex">
           {/* Left Fixed Task Column */}
-          <div className="w-80 flex-shrink-0 bg-white border-r border-gray-200 sticky left-0 z-20 shadow-sm">
+          <div className="w-44 sm:w-64 lg:w-80 flex-shrink-0 bg-white border-r border-gray-200 sticky left-0 z-20 shadow-sm">
             {/* Header must be sticky top-0 AND z-30 to stay above rows and timeline header */}
             <div className="h-12 border-b border-gray-200 bg-gray-100 px-4 flex items-center justify-between font-bold text-xs uppercase tracking-wider text-gray-700 sticky top-0 z-30">
               <span>Task & Schedule</span>

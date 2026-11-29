@@ -132,9 +132,11 @@ export function Login() {
   useEffect(() => {
     document.title = 'SYNCORA — Plan. Coordinate. Deliver.';
 
-    // Check for session expired query parameter
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('session_expired') === 'true') {
+    // Check for session expired query parameter (supports both search and HashRouter)
+    const searchParams = new URLSearchParams(window.location.search);
+    const hashQuery = window.location.hash.includes('?') ? window.location.hash.split('?')[1] : '';
+    const hashParams = new URLSearchParams(hashQuery);
+    if (searchParams.get('session_expired') === 'true' || hashParams.get('session_expired') === 'true') {
       setSessionNotice('Your session has expired. Please sign in to resume your workspace session.');
     }
 
@@ -336,7 +338,7 @@ export function Login() {
       </div>
 
       {/* Right Login Form Container */}
-      <div className="w-full lg:w-1/2 flex items-center justify-center p-8 sm:p-12 bg-white text-gray-900 overflow-y-auto">
+      <div className="w-full lg:w-1/2 flex items-center justify-center p-4 sm:p-8 lg:p-12 bg-white text-gray-900 overflow-y-auto">
         <div className="max-w-md w-full space-y-6">
           <div>
             <div className="flex items-center gap-2.5 lg:hidden mb-6">
@@ -543,7 +545,7 @@ export function Login() {
                   <p className="text-[11px] text-gray-500">
                     Click any shortcut to auto-populate the test account credentials:
                   </p>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {DEV_DEMO_ACCOUNTS.map((acc) => {
                       const isSelected = activeShortcut === acc.id + '_' + acc.org;
                       return (

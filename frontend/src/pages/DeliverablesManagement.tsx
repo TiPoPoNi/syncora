@@ -507,9 +507,9 @@ export function DeliverablesManagement() {
   };
 
   return (
-    <div className="p-8 max-w-7xl mx-auto space-y-6">
+    <div className="max-w-7xl mx-auto space-y-6">
       {/* Header Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-xl border border-gray-200 shadow-sm">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-4 sm:p-6 rounded-xl border border-gray-200 shadow-sm">
         <div>
           <div className="flex items-center gap-3">
             <div className="p-2.5 bg-blue-50 text-blue-600 rounded-lg">
@@ -611,8 +611,8 @@ export function DeliverablesManagement() {
       </div>
 
       {/* Navigation Tabs */}
-      <div className="border-b border-gray-200">
-        <nav className="flex space-x-6 text-sm font-medium">
+      <div className="border-b border-gray-200 overflow-x-auto no-scrollbar">
+        <nav className="flex space-x-6 text-sm font-medium whitespace-nowrap">
           <button
             onClick={() => setActiveTab('deliverables')}
             className={`pb-3 border-b-2 flex items-center gap-2 transition ${

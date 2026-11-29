@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -162,6 +162,18 @@ interface AnalyticsTrends {
 export function PortfolioAnalytics() {
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<'overview' | 'projects' | 'resources' | 'vendors' | 'risks'>('overview');
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const closeMenu = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', closeMenu);
+    return () => document.removeEventListener('mousedown', closeMenu);
+  }, []);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -274,7 +286,7 @@ export function PortfolioAnalytics() {
   }, [projects, searchQuery]);
 
   return (
-    <div className="p-8 max-w-7xl mx-auto space-y-6">
+    <div className="max-w-7xl mx-auto space-y-6">
       {/* Top Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-gray-200 pb-5">
         <div>
@@ -301,41 +313,47 @@ export function PortfolioAnalytics() {
           </button>
 
           {/* Export CSV Dropdown */}
-          <div className="relative group">
-            <button className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors shadow-sm">
+          <div className="relative" ref={exportMenuRef}>
+            <button
+              type="button"
+              onClick={() => setExportMenuOpen((prev) => !prev)}
+              className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors shadow-sm"
+            >
               <Download className="w-4 h-4" />
               Export CSV
             </button>
-            <div className="absolute right-0 mt-1 w-48 bg-white border border-gray-200 rounded-lg shadow-lg py-1 z-20 hidden group-hover:block">
-              <button
-                onClick={() => downloadCsv('portfolio')}
-                className="w-full text-left px-4 py-2 text-xs font-medium text-gray-700 hover:bg-blue-50 hover:text-blue-600"
-              >
-                Portfolio Summary
-              </button>
-              <button
-                onClick={() => downloadCsv('projects')}
-                className="w-full text-left px-4 py-2 text-xs font-medium text-gray-700 hover:bg-blue-50 hover:text-blue-600"
-              >
-                Project Performance
-              </button>
-              {user?.role !== 'CLIENT' && (
-                <>
-                  <button
-                    onClick={() => downloadCsv('resources')}
-                    className="w-full text-left px-4 py-2 text-xs font-medium text-gray-700 hover:bg-blue-50 hover:text-blue-600"
-                  >
-                    Resource Utilization
-                  </button>
-                  <button
-                    onClick={() => downloadCsv('vendors')}
-                    className="w-full text-left px-4 py-2 text-xs font-medium text-gray-700 hover:bg-blue-50 hover:text-blue-600"
-                  >
-                    Vendor Performance
-                  </button>
-                </>
-              )}
-            </div>
+            {exportMenuOpen && (
+              <div className="absolute right-0 mt-1 w-48 bg-white border border-gray-200 rounded-lg shadow-lg py-1 z-20">
+                <button
+                  onClick={() => { setExportMenuOpen(false); downloadCsv('portfolio'); }}
+                  className="w-full text-left px-4 py-2 text-xs font-medium text-gray-700 hover:bg-blue-50 hover:text-blue-600"
+                >
+                  Portfolio Summary
+                </button>
+                <button
+                  onClick={() => { setExportMenuOpen(false); downloadCsv('projects'); }}
+                  className="w-full text-left px-4 py-2 text-xs font-medium text-gray-700 hover:bg-blue-50 hover:text-blue-600"
+                >
+                  Project Performance
+                </button>
+                {user?.role !== 'CLIENT' && (
+                  <>
+                    <button
+                      onClick={() => { setExportMenuOpen(false); downloadCsv('resources'); }}
+                      className="w-full text-left px-4 py-2 text-xs font-medium text-gray-700 hover:bg-blue-50 hover:text-blue-600"
+                    >
+                      Resource Utilization
+                    </button>
+                    <button
+                      onClick={() => { setExportMenuOpen(false); downloadCsv('vendors'); }}
+                      className="w-full text-left px-4 py-2 text-xs font-medium text-gray-700 hover:bg-blue-50 hover:text-blue-600"
+                    >
+                      Vendor Performance
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -419,7 +437,7 @@ export function PortfolioAnalytics() {
       </div>
 
       {/* Tabs Navigation */}
-      <div className="flex border-b border-gray-200 gap-6 text-sm font-medium">
+      <div className="flex border-b border-gray-200 gap-6 text-sm font-medium overflow-x-auto whitespace-nowrap no-scrollbar">
         <button
           onClick={() => setActiveTab('overview')}
           className={`pb-3 flex items-center gap-2 border-b-2 transition-colors ${
@@ -1133,7 +1151,7 @@ export function PortfolioAnalytics() {
               {/* Attention Required Banner */}
               {risks && (
                 <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm space-y-4">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <ShieldAlert className="w-5 h-5 text-red-600" />
                       <h3 className="text-base font-bold text-gray-900">
@@ -1154,7 +1172,7 @@ export function PortfolioAnalytics() {
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                       {risks.attentionRequiredProjects.map((item) => (
                         <div key={item.projectId} className="p-3.5 bg-red-50/60 border border-red-200 rounded-lg space-y-2">
-                          <div className="flex items-center justify-between">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="font-bold text-gray-900 text-xs">{item.projectName}</span>
                             <Link
                               to={`/schedule?tab=gantt`}
@@ -1221,11 +1239,11 @@ export function PortfolioAnalytics() {
                     <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
                       Reported Project Delay Causes
                     </h4>
-                    {Object.keys(trends.delayReasonsBreakdown).length === 0 ? (
+                    {Object.keys(trends.delayReasonsBreakdown || {}).length === 0 ? (
                       <p className="text-xs text-gray-400 italic">No delay reports logged in this timeframe.</p>
                     ) : (
                       <div className="space-y-2">
-                        {Object.entries(trends.delayReasonsBreakdown).map(([reason, count]) => (
+                        {Object.entries(trends.delayReasonsBreakdown || {}).map(([reason, count]) => (
                           <div key={reason} className="flex items-center justify-between p-2.5 bg-gray-50 rounded-lg text-xs">
                             <span className="font-medium text-gray-800">{reason}</span>
                             <span className="px-2 py-0.5 bg-amber-100 text-amber-800 rounded font-bold">

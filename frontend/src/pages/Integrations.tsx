@@ -363,9 +363,9 @@ export function Integrations() {
   };
 
   return (
-    <div className="p-8 max-w-7xl mx-auto space-y-6">
+    <div className="max-w-7xl mx-auto space-y-6">
       {/* Header Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-xl border border-gray-200 shadow-sm">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-4 sm:p-6 rounded-xl border border-gray-200 shadow-sm">
         <div>
           <div className="flex items-center gap-3">
             <div className="p-2.5 bg-blue-50 text-blue-600 rounded-lg">
@@ -403,7 +403,7 @@ export function Integrations() {
       )}
 
       {/* Navigation Tabs */}
-      <div className="flex border-b border-gray-200 bg-white px-6 rounded-t-xl">
+      <div className="flex border-b border-gray-200 bg-white px-4 sm:px-6 rounded-t-xl overflow-x-auto whitespace-nowrap no-scrollbar">
         <button
           onClick={() => setActiveTab('calendar')}
           className={`flex items-center gap-2 py-4 px-4 text-sm font-medium border-b-2 transition-colors ${
@@ -460,11 +460,11 @@ export function Integrations() {
                 Synchronizes project milestones, task planned dates, and deliverable deadlines with external event mapping.
               </p>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
               <select
                 value={selectedProjectId}
                 onChange={(e) => setSelectedProjectId(Number(e.target.value))}
-                className="px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                className="px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none w-full sm:w-auto"
               >
                 {projects.map((p) => (
                   <option key={p.id} value={p.id}>{p.name}</option>
@@ -479,13 +479,29 @@ export function Integrations() {
                 {syncingCalendar ? 'Synchronizing...' : 'Sync Now'}
               </button>
               {selectedProjectId && (
-                <a
-                  href={`http://localhost:8080/api/projects/${selectedProjectId}/export/calendar.ics`}
-                  download
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const res = await api.get(`/projects/${selectedProjectId}/export/calendar.ics`, {
+                        responseType: 'blob',
+                      });
+                      const url = window.URL.createObjectURL(new Blob([res.data]));
+                      const link = document.createElement('a');
+                      link.href = url;
+                      link.setAttribute('download', `syncora_project_${selectedProjectId}.ics`);
+                      document.body.appendChild(link);
+                      link.click();
+                      link.remove();
+                      window.URL.revokeObjectURL(url);
+                    } catch {
+                      setFeedback({ type: 'error', message: 'Failed to export iCalendar feed.' });
+                    }
+                  }}
                   className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg transition-colors border border-gray-300"
                 >
                   <Download className="w-4 h-4" /> Download .ics
-                </a>
+                </button>
               )}
             </div>
           </div>
@@ -619,7 +635,7 @@ export function Integrations() {
           </div>
 
           {/* Webhooks Table */}
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+          <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-x-auto">
             <table className="w-full text-left text-sm text-gray-600">
               <thead className="bg-gray-50 text-xs uppercase font-semibold text-gray-500 border-b border-gray-200">
                 <tr>
@@ -769,7 +785,7 @@ export function Integrations() {
           </div>
 
           {/* Keys Table */}
-          <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+          <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-x-auto">
             <table className="w-full text-left text-sm text-gray-600">
               <thead className="bg-gray-50 text-xs uppercase font-semibold text-gray-500 border-b border-gray-200">
                 <tr>
@@ -836,7 +852,7 @@ export function Integrations() {
 
       {/* TAB 4: API DOCS & INTEROPERABILITY */}
       {activeTab === 'docs' && (
-        <div className="bg-white p-8 rounded-xl border border-gray-200 shadow-sm space-y-6">
+        <div className="bg-white p-4 sm:p-8 rounded-xl border border-gray-200 shadow-sm space-y-6">
           <div>
             <h2 className="text-xl font-bold text-gray-900">SYNCORA REST API & Interoperability Specification</h2>
             <p className="text-sm text-gray-500 mt-1">

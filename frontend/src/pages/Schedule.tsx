@@ -85,6 +85,7 @@ export function Schedule() {
   const [selectedProjectId, setSelectedProjectId] = useState<number | null>(null);
 
   const [activeTab, setActiveTab] = useState<ScheduleTabType>(() => {
+    if (rawTab === 'conflicts') return 'resources';
     const validTabs: ScheduleTabType[] = [
       'gantt',
       'cpm',
@@ -149,6 +150,10 @@ export function Schedule() {
 
   // Sync activeTab when rawTab query param changes externally (e.g. from sidebar clicks)
   useEffect(() => {
+    if (rawTab === 'conflicts') {
+      if (activeTab !== 'resources') setActiveTab('resources');
+      return;
+    }
     if (rawTab && rawTab !== activeTab) {
       const validTabs: ScheduleTabType[] = [
         'gantt',

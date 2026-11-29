@@ -428,25 +428,25 @@ export function CostManagement() {
   };
 
   return (
-    <div className="p-8 max-w-7xl mx-auto space-y-6">
+    <div className="max-w-7xl mx-auto space-y-6">
       {/* Header & Project Selector */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-xl border border-gray-200 shadow-sm">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-4 sm:p-6 rounded-xl border border-gray-200 shadow-sm">
         <div>
           <div className="flex items-center gap-2 text-sm text-gray-500 font-medium">
             <span>Procurement & Finance</span>
             <ChevronRight className="w-4 h-4" />
             <span className="text-blue-600">Phase 13</span>
           </div>
-          <h1 className="text-2xl font-bold text-gray-900 mt-1">Project Budget, Procurement & Cost Management</h1>
+          <h1 className="text-xl sm:text-2xl font-bold text-gray-900 mt-1">Project Budget, Procurement & Cost Management</h1>
           <p className="text-sm text-gray-600 mt-0.5">Track budgets, revisions, vendor quotations, purchase orders, deliveries, and cost variance.</p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
           <label className="text-sm font-semibold text-gray-700 whitespace-nowrap">Active Project:</label>
           <select
             value={selectedProjectId || ''}
             onChange={(e) => setSelectedProjectId(Number(e.target.value))}
-            className="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block p-2.5 font-medium min-w-[220px]"
+            className="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block p-2.5 font-medium w-full sm:w-auto sm:min-w-[220px]"
           >
             {projects.map((p) => (
               <option key={p.id} value={p.id}>{p.name}</option>
@@ -556,8 +556,8 @@ export function CostManagement() {
       </div>
 
       {/* Navigation Tabs */}
-      <div className="flex items-center justify-between border-b border-gray-200">
-        <div className="flex space-x-8">
+      <div className="flex items-center justify-between border-b border-gray-200 overflow-x-auto whitespace-nowrap no-scrollbar">
+        <div className="flex space-x-6 sm:space-x-8">
           {[
             { id: 'overview', label: 'Variance Overview', icon: Layers },
             { id: 'budget', label: 'Budget & Revisions', icon: DollarSign },

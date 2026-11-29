@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { useAuth } from './AuthContext';
 import i18n from '../i18n';
+import { api } from '../services/api';
 
 export type ThemeMode = 'LIGHT' | 'DARK' | 'SYSTEM';
 export type TextSize = 'DEFAULT' | 'LARGE';
@@ -149,13 +150,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const fetchPreferences = async () => {
       setLoading(true);
       try {
-        const res = await fetch('/api/users/me/preferences', {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        });
-        if (res.ok) {
-          const data = await res.json();
+        const res = await api.get('/users/me/preferences');
+        const data = res.data;
+        if (data) {
           setPreferences((prev) => ({
             ...prev,
             ...data,
@@ -195,14 +192,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
     if (isAuthenticated && token) {
       try {
-        await fetch('/api/users/me/preferences', {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify(updated),
-        });
+        await api.put('/users/me/preferences', updated);
       } catch (err) {
         console.error('Failed to save preferences to backend:', err);
       }
@@ -220,12 +210,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
     if (isAuthenticated && token) {
       try {
-        await fetch('/api/users/me/preferences/reset', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        });
+        await api.post('/users/me/preferences/reset');
       } catch (err) {
         console.error('Failed to reset preferences in backend:', err);
       }

@@ -3,12 +3,24 @@
 @tailwind utilities;
 
 @layer base {
+  html, body {
+    overflow-x: hidden;
+    max-width: 100%;
+  }
   body {
     @apply bg-gray-50 text-gray-900 transition-colors duration-150;
   }
   html.dark body {
     @apply bg-slate-950 text-slate-100;
   }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 /* Accessibility: Reduced Motion */
