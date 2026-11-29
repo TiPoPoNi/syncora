@@ -769,14 +769,14 @@ export function Dashboard() {
           )}
 
           <Link
-            to="/schedule?tab=optimization"
+            to="/optimization"
             className="flex items-center px-3.5 py-2 bg-indigo-600/80 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition shadow-sm"
           >
             <Sparkles className="w-3.5 h-3.5 mr-1" />
             Optimizer
           </Link>
           <Link
-            to="/schedule?tab=assistant"
+            to="/ai-assistant"
             className="flex items-center px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-bold transition border border-white/10"
           >
             <Bot className="w-3.5 h-3.5 mr-1 text-indigo-300" />
@@ -901,7 +901,7 @@ export function Dashboard() {
                         </span>
                       </div>
                       <Link
-                        to={p.hasResourceConflict ? '/schedule?tab=conflicts' : '/schedule?tab=optimization'}
+                        to={p.hasResourceConflict ? '/schedule?tab=conflicts' : '/optimization'}
                         className="px-3 py-1.5 rounded-lg bg-white border border-rose-300 text-rose-700 hover:bg-rose-100 font-bold text-xs shadow-2xs transition"
                       >
                         {p.hasResourceConflict ? 'Resolve Overlap' : 'Resolve Delay'}

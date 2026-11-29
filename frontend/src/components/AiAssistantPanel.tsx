@@ -248,11 +248,10 @@ export function AiAssistantPanel({ projectId, projectName }: AiAssistantPanelPro
 
               <div className={`max-w-[80%] space-y-2`}>
                 <div
-                  className={`p-4 rounded-2xl text-sm leading-relaxed shadow-2xs ${
-                    msg.role === 'user'
-                      ? 'bg-blue-600 text-white font-medium rounded-tr-xs'
-                      : 'bg-gray-50 border border-gray-200 text-gray-800 rounded-tl-xs'
-                  }`}
+                  className={`p-4 rounded-2xl text-sm leading-relaxed shadow-2xs ${msg.role === 'user'
+                    ? 'bg-blue-600 text-white font-medium rounded-tr-xs'
+                    : 'bg-gray-50 border border-gray-200 text-gray-800 rounded-tl-xs'
+                    }`}
                 >
                   <div className="whitespace-pre-wrap">{msg.content}</div>
 

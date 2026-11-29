@@ -23,6 +23,7 @@ const ActivateAccount = lazy(() => import('./pages/ActivateAccount').then(m => (
 const ResetPassword = lazy(() => import('./pages/ResetPassword').then(m => ({ default: m.ResetPassword })));
 const AiAssistant = lazy(() => import('./pages/AiAssistant').then(m => ({ default: m.AiAssistant })));
 const HistoricalMlRisk = lazy(() => import('./pages/HistoricalMlRisk').then(m => ({ default: m.HistoricalMlRisk })));
+const Optimization = lazy(() => import('./pages/Optimization').then(m => ({ default: m.Optimization })));
 
 function RouteLoading() {
   return (
@@ -60,7 +61,7 @@ function AppRoutes() {
         <Route path="/vendors" element={<ProtectedRoute><Vendors /></ProtectedRoute>} />
         <Route path="/tasks" element={<ProtectedRoute><Tasks /></ProtectedRoute>} />
         <Route path="/schedule" element={<ProtectedRoute><Schedule /></ProtectedRoute>} />
-        <Route path="/optimization" element={<Navigate to="/schedule?tab=optimization" replace />} />
+        <Route path="/optimization" element={<ProtectedRoute><Optimization /></ProtectedRoute>} />
         <Route path="/assistant" element={<ProtectedRoute><AiAssistant /></ProtectedRoute>} />
         <Route path="/ai-assistant" element={<ProtectedRoute><AiAssistant /></ProtectedRoute>} />
         <Route path="/ml-risk" element={<ProtectedRoute><HistoricalMlRisk /></ProtectedRoute>} />

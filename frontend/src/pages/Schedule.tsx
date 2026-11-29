@@ -6,7 +6,6 @@ import { CriticalPathView, CriticalPathData } from '../components/CriticalPathVi
 import { DelayImpactPanel, DelayImpactData } from '../components/DelayImpactPanel';
 import { ScheduleDependenciesView } from '../components/ScheduleDependenciesView';
 import { ScheduleResourcesView } from '../components/ScheduleResourcesView';
-import { OptimizationDashboard } from '../components/OptimizationDashboard';
 import { useOrganization } from '../context/OrganizationContext';
 import {
   Calendar,
@@ -21,7 +20,6 @@ import {
   ChevronDown,
   X,
   FileDown,
-  Sparkles,
 } from 'lucide-react';
 
 interface Project {
@@ -64,20 +62,21 @@ export type ScheduleTabType =
   | 'cpm'
   | 'dependencies'
   | 'delays'
-  | 'resources'
-  | 'optimization';
+  | 'resources';
 
 export function Schedule() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const rawTab = searchParams.get('tab');
 
-  // Handle redirects for migrated tools
+  // Handle redirects for migrated standalone tools
   useEffect(() => {
     if (rawTab === 'assistant') {
       navigate('/ai-assistant', { replace: true });
     } else if (rawTab === 'analytics') {
       navigate('/ml-risk', { replace: true });
+    } else if (rawTab === 'optimization') {
+      navigate('/optimization', { replace: true });
     }
   }, [rawTab, navigate]);
 
@@ -92,7 +91,6 @@ export function Schedule() {
       'dependencies',
       'delays',
       'resources',
-      'optimization',
     ];
     if (rawTab && (validTabs as string[]).includes(rawTab)) {
       return rawTab as ScheduleTabType;
@@ -161,7 +159,6 @@ export function Schedule() {
         'dependencies',
         'delays',
         'resources',
-        'optimization',
       ];
       if ((validTabs as string[]).includes(rawTab)) {
         setActiveTab(rawTab as ScheduleTabType);
@@ -178,7 +175,9 @@ export function Schedule() {
         const list = res.data || [];
         setProjects(list);
         if (list.length > 0) {
-          setSelectedProjectId(list[0].id);
+          const reqProjId = Number(searchParams.get('projectId'));
+          const matched = reqProjId && list.some((p: Project) => p.id === reqProjId);
+          setSelectedProjectId(matched ? reqProjId : list[0].id);
         } else {
           setSelectedProjectId(null);
           setGanttData(null);
@@ -516,21 +515,6 @@ export function Schedule() {
             </span>
           )}
         </button>
-
-        {/* Visual Divider */}
-        <div className="h-5 w-px bg-gray-200 self-center mx-1 flex-shrink-0" />
-
-        <button
-          onClick={() => handleTabChange('optimization')}
-          className={`flex items-center py-2.5 px-4 border-b-2 font-bold text-xs whitespace-nowrap transition-colors ${
-            activeTab === 'optimization'
-              ? 'border-indigo-600 text-indigo-600'
-              : 'border-transparent text-gray-500 hover:text-gray-800'
-          }`}
-        >
-          <Sparkles className="w-3.5 h-3.5 mr-1.5 text-indigo-600" />
-          Optimization
-        </button>
       </div>
 
       {/* 3. Schedule Summary Strip */}
@@ -649,15 +633,6 @@ export function Schedule() {
               tasks={scheduledTasks}
               conflicts={conflicts}
               onRefresh={() => loadProjectData(selectedProjectId)}
-            />
-          )}
-
-          {/* Tab 6: Schedule Optimization */}
-          {activeTab === 'optimization' && (
-            <OptimizationDashboard
-              projectId={selectedProjectId}
-              tasks={tasksList}
-              onScheduleUpdated={() => loadProjectData(selectedProjectId)}
             />
           )}
         </div>

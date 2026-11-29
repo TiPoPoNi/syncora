@@ -32,7 +32,7 @@ const navGroups: NavGroup[] = [
       { icon: FolderKanban, label: 'Projects', path: '/projects' },
       { icon: Calendar, label: 'Tasks', path: '/tasks' },
       { icon: BarChart3, label: 'Schedule', path: '/schedule' },
-      { icon: Sparkles, label: 'Optimization', path: '/schedule?tab=optimization' },
+      { icon: Sparkles, label: 'Optimization', path: '/optimization' },
     ],
   },
   {
@@ -55,7 +55,19 @@ const navGroups: NavGroup[] = [
       { icon: Bot, label: 'AI Assistant', path: '/ai-assistant' },
     ],
   },
+  {
+    title: 'SYSTEM & ACCOUNT',
+    items: [
+      { icon: SettingsIcon, label: 'Settings', path: '/settings' },
+    ],
+  },
 ];
+
+const routeAliases: Record<string, string[]> = {
+  '/budget': ['/budget', '/cost-management'],
+  '/ml-risk': ['/ml-risk', '/delay-risk'],
+  '/ai-assistant': ['/ai-assistant', '/assistant'],
+};
 
 const routeTitles: Record<string, string> = {
   '/': 'Executive Dashboard',
@@ -64,6 +76,7 @@ const routeTitles: Record<string, string> = {
   '/delay-risk': 'ML Delay Risk & Historical Outcomes',
   '/ai-assistant': 'AI Scheduling Assistant',
   '/assistant': 'AI Scheduling Assistant',
+  '/optimization': 'Schedule Optimization',
   '/budget': 'Cost & Budget Tracking',
   '/cost-management': 'Cost & Budget Tracking',
   '/deliverables': 'Deliverables & Stage-Gate Approvals',
@@ -75,6 +88,7 @@ const routeTitles: Record<string, string> = {
   '/tasks': 'Task Planning & Execution',
   '/schedule': 'Schedule',
   '/organization': 'Workspace & Organization Settings',
+  '/settings': 'Preferences & Account Settings',
 };
 
 export function Layout({ children }: { children: React.ReactNode }) {
@@ -134,9 +148,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
       '/analytics': 'Analytics',
       '/budget': 'Cost & Budget',
       '/cost-management': 'Cost & Budget',
+      '/optimization': 'Optimization',
       '/deliverables': 'Deliverables',
       '/integrations': 'Integrations',
       '/organization': 'Organization',
+      '/settings': 'Settings',
     };
     const title = pageBrowserTitles[location.pathname] || 'Dashboard';
     document.title = `SYNCORA | ${title}`;
@@ -217,10 +233,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
               </div>
               <ul className="space-y-0.5 mt-1">
                 {group.items.map((item) => {
-                  const currentFull = location.pathname + (location.search || '');
-                  const isActive = item.path.includes('?')
-                    ? currentFull === item.path
-                    : location.pathname === item.path && !location.search;
+                  const matchedPaths = routeAliases[item.path] || [item.path];
+                  const isActive = matchedPaths.includes(location.pathname);
                   return (
                     <li key={item.path}>
                       <Link

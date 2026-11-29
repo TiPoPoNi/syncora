@@ -122,10 +122,10 @@ export function NotificationBell() {
       navigate('/schedule?tab=delays');
     } else if (item.eventType === 'RESOURCE_CONFLICT') {
       navigate('/schedule?tab=conflicts');
-    } else if (item.eventType === 'RECOMMENDATION_APPLIED') {
-      navigate('/schedule?tab=optimization');
+    } else if (item.eventType === 'RECOMMENDATION_APPLIED' || item.eventType === 'RECOMMENDATION_PROPOSED') {
+      navigate('/optimization');
     } else if (item.eventType === 'MILESTONE_COMPLETED') {
-      navigate('/schedule?tab=analytics');
+      navigate('/ml-risk');
     } else {
       navigate('/schedule?tab=gantt');
     }
