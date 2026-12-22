@@ -235,8 +235,13 @@ jobs:
           npm ci
           npx playwright install chromium --with-deps
           VITE_API_BASE_URL=http://127.0.0.1:8080/api npm run build
-          npm run preview -- --port 4173 --host 127.0.0.1 &
-          sleep 3
+          npm run preview -- --port 4173 --host 127.0.0.1 > ../frontend-e2e.log 2>&1 &
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:4173 >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
           npm run test:e2e
 
       - name: Upload Playwright Report
