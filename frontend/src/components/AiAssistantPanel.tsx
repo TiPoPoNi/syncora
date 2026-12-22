@@ -253,7 +253,11 @@ export function AiAssistantPanel({ projectId, projectName }: AiAssistantPanelPro
                     : 'bg-gray-50 border border-gray-200 text-gray-800 rounded-tl-xs'
                     }`}
                 >
-                  <div className="whitespace-pre-wrap">{msg.content}</div>
+                  <div className="whitespace-pre-wrap">
+                    {msg.content.split(/\*\*([^*]+)\*\*/g).map((part, pIdx) =>
+                      pIdx % 2 === 1 ? <strong key={pIdx} className="font-semibold">{part}</strong> : part
+                    )}
+                  </div>
 
                   {/* Grounded Metadata Badges for Assistant */}
                   {msg.role === 'assistant' && (

@@ -4,10 +4,11 @@ import { useTranslation } from 'react-i18next';
 import { 
   LayoutDashboard, FolderKanban, Users, Briefcase, Truck, Calendar, 
   BarChart3, LogOut, Sparkles, Bot, TrendingUp, Building2, ChevronDown, Plus, Check, DollarSign, FileCheck, Share2, Zap,
-  User as UserIcon, Settings as SettingsIcon, Shield as ShieldIcon, Brain, Menu, X
+  User as UserIcon, Settings as SettingsIcon, Shield as ShieldIcon, Brain, Menu, X, WifiOff, RotateCcw
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useOrganization } from '../context/OrganizationContext';
+import { isDemoModeActive, resetClientDemoData, api } from '../services/api';
 import { NotificationBell } from './NotificationBell';
 import { Modal, Button, Input, Alert } from './ui';
 import { AiChatbotWidget } from './AiChatbotWidget';
@@ -100,7 +101,39 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const [orgDropdownOpen, setOrgDropdownOpen] = useState(false);
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [backendOfflineMsg, setBackendOfflineMsg] = useState<string | null>(null);
+  const [resettingDemo, setResettingDemo] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleBackendStatus = (event: Event) => {
+      const detail = (event as CustomEvent<{ online: boolean; message?: string }>).detail;
+      if (!detail) return;
+      setBackendOfflineMsg(detail.online ? null : (detail.message || 'Backend service unavailable.'));
+    };
+    window.addEventListener('syncora:backend-status', handleBackendStatus);
+    return () => window.removeEventListener('syncora:backend-status', handleBackendStatus);
+  }, []);
+
+  const handleResetDemo = async () => {
+    setResettingDemo(true);
+    try {
+      await resetClientDemoData();
+      window.location.reload();
+    } finally {
+      setResettingDemo(false);
+    }
+  };
+
+  const handleRetryBackend = async () => {
+    try {
+      await api.get('/health');
+      setBackendOfflineMsg(null);
+      window.location.reload();
+    } catch {
+      setBackendOfflineMsg('Backend API is still unreachable. Check server health and try again.');
+    }
+  };
 
   useEffect(() => {
     setMobileNavOpen(false);
@@ -351,7 +384,23 @@ export function Layout({ children }: { children: React.ReactNode }) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-5 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-4 shrink-0">
+            {isDemoModeActive && (
+              <div className="hidden sm:flex items-center gap-1.5 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-full px-2.5 py-1 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                <span>Demo Mode</span>
+                <button
+                  type="button"
+                  onClick={handleResetDemo}
+                  disabled={resettingDemo}
+                  className="ml-1 inline-flex items-center gap-1 text-amber-900 dark:text-amber-200 hover:underline font-bold"
+                  title="Reset synthetic demo data"
+                >
+                  <RotateCcw className={`w-3 h-3 ${resettingDemo ? 'animate-spin' : ''}`} />
+                  Reset
+                </button>
+              </div>
+            )}
             <NotificationBell />
             {/* Top-Right Clickable Profile Dropdown Area */}
             <div className="relative pl-2 sm:pl-6 border-l border-gray-200 dark:border-slate-800" ref={profileMenuRef}>
@@ -459,6 +508,32 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </div>
         </header>
         <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 lg:p-8">
+          {!isDemoModeActive && backendOfflineMsg && (
+            <div
+              role="alert"
+              className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-900 shadow-xs"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <WifiOff className="w-4 h-4 text-rose-600 shrink-0" />
+                <span className="font-medium truncate">{backendOfflineMsg}</span>
+              </div>
+              <button
+                type="button"
+                onClick={handleRetryBackend}
+                className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs shrink-0 transition"
+              >
+                Retry Connection
+              </button>
+            </div>
+          )}
+          {isDemoModeActive && (
+            <div className="sm:hidden mb-3 flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] font-medium text-amber-800">
+              <span>Interactive Demo Mode (Simulated Client Engine)</span>
+              <button type="button" onClick={handleResetDemo} className="font-bold underline">
+                Reset
+              </button>
+            </div>
+          )}
           {children}
         </main>
       </div>

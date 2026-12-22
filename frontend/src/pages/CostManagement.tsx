@@ -1527,7 +1527,7 @@ export function CostManagement() {
             {/* Delivery History */}
             <div>
               <h4 className="text-xs font-bold text-gray-700 uppercase mb-2">Recorded Delivery History</h4>
-              <div className="border border-gray-200 rounded-lg overflow-hidden">
+              <div className="border border-gray-200 rounded-lg overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-gray-50 text-gray-500 uppercase">
                     <tr>

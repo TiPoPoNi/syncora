@@ -374,7 +374,7 @@ export function Integrations() {
             <div>
               <h1 className="text-2xl font-bold text-gray-900">External Integrations & Interoperability</h1>
               <p className="text-sm text-gray-500">
-                Workspace: <span className="font-semibold text-gray-700">{currentOrg?.name || 'Acme Global Solutions'}</span> • Calendar synchronization, secure webhooks, and scoped API keys
+                Workspace: <span className="font-semibold text-gray-700">{currentOrg?.name || 'Nexora Technologies'}</span> • Calendar synchronization, secure webhooks, and scoped API keys
               </p>
             </div>
           </div>
@@ -587,7 +587,7 @@ export function Integrations() {
                       <button
                         onClick={() => {
                           setShowConnectModal(cal);
-                          setConnectEmail('dev@acme.com');
+                          setConnectEmail('dev@nexora.example');
                         }}
                         className="w-full py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors shadow-sm"
                       >
@@ -912,7 +912,7 @@ export function Integrations() {
                   required
                   value={connectEmail}
                   onChange={(e) => setConnectEmail(e.target.value)}
-                  placeholder="e.g. team@acme.com"
+                  placeholder="e.g. team@nexora.example"
                   className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
                 />
               </div>

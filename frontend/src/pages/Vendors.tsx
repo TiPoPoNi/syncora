@@ -588,7 +588,7 @@ export function Vendors() {
                     <div className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
                       Valid Records Ready to Commit
                     </div>
-                    <div className="max-h-48 overflow-y-auto border border-gray-200 rounded-xl overflow-hidden">
+                    <div className="max-h-48 overflow-y-auto overflow-x-auto border border-gray-200 rounded-xl">
                       <table className="w-full text-left text-xs text-gray-600">
                         <thead className="bg-gray-50 font-semibold text-gray-500 border-b border-gray-200">
                           <tr>

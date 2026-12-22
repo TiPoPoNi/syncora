@@ -428,7 +428,7 @@ export function Workers() {
           <Input
             type="email"
             label="Email Address"
-            placeholder="alex.rivera@acmeglobal.com"
+            placeholder="alex.rivera@nexora.example"
             value={formData.email}
             onChange={(e) => setFormData({ ...formData, email: e.target.value })}
           />

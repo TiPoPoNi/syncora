@@ -1080,7 +1080,7 @@ export function OrganizationSettings() {
                   <input
                     type="email"
                     required
-                    placeholder="e.g. employee@acme.com"
+                    placeholder="e.g. employee@nexora.example"
                     value={inviteEmail}
                     onChange={(e) => setInviteEmail(e.target.value)}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 focus:ring-1 focus:ring-blue-500"
