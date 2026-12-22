@@ -1,28 +1,77 @@
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: prs-postgres
+    container_name: syncora-postgres-dev
     restart: unless-stopped
     environment:
-      POSTGRES_DB: prs_db
-      POSTGRES_USER: prs_user
-      POSTGRES_PASSWORD: prs_password
+      POSTGRES_DB: ${POSTGRES_DB:-syncora_dev}
+      POSTGRES_USER: ${POSTGRES_USER:-syncora_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-syncora_dev_password}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_dev_data:/var/lib/postgresql/data
+    networks:
+      - syncora-dev-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-syncora_user} -d ${POSTGRES_DB:-syncora_dev}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   ai-service:
     build:
       context: ./ai-service
       dockerfile: Dockerfile
-    container_name: prs-ai-service
+    container_name: syncora-ai-dev
     restart: unless-stopped
     environment:
-      - AI_PROVIDER=mock
-      - AI_SERVICE_PORT=8000
+      ENVIRONMENT: development
+      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
+    networks:
+      - syncora-dev-net
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: syncora-backend-dev
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ai-service:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-syncora_dev}
+      SPRING_DATASOURCE_DRIVER: org.postgresql.Driver
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-syncora_user}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-syncora_dev_password}
+      SPRING_JPA_DIALECT: org.hibernate.dialect.PostgreSQLDialect
+      AI_SERVICE_URL: http://ai-service:8000
+      CORS_ALLOWED_ORIGIN: http://localhost:5173
+    ports:
+      - "8080:8080"
+    networks:
+      - syncora-dev-net
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health/readiness || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
 
 volumes:
-  postgres_data:
+  postgres_dev_data:
+
+networks:
+  syncora-dev-net:
+    driver: bridge

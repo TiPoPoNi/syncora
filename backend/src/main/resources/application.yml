@@ -1,38 +1,85 @@
 spring:
   application:
     name: syncora
-  datasource:
-    url: jdbc:h2:mem:prs_db;DB_CLOSE_DELAY=-1;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE
-    driverClassName: org.h2.Driver
-    username: sa
-    password: password
+  profiles:
+    default: dev
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
   jpa:
+    open-in-view: false
     hibernate:
       ddl-auto: validate
-    open-in-view: false
     properties:
       hibernate:
-        format_sql: true
-        dialect: org.hibernate.dialect.H2Dialect
-  h2:
-    console:
-      enabled: true
-      path: /h2-console
+        format_sql: false
   flyway:
     enabled: true
-    baseline-on-migrate: true
+    validate-on-migrate: true
 
 server:
-  port: 8080
+  port: ${PORT:8080}
+  shutdown: graceful
+  tomcat:
+    connection-timeout: 20s
+    threads:
+      max: 200
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when_authorized
+      show-components: when_authorized
+  info:
+    env:
+      enabled: false
+
+springdoc:
+  api-docs:
+    enabled: true
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: true
+    path: /swagger-ui.html
+    operationsSorter: alpha
+    tagsSorter: alpha
+
+logging:
+  level:
+    root: INFO
+    com.prs: INFO
+    org.springframework.security: WARN
+    org.hibernate.SQL: WARN
+
+ai:
+  service:
+    url: ${AI_SERVICE_URL:http://localhost:8000}
+    timeout-ms: ${AI_SERVICE_TIMEOUT_MS:5000}
+    max-retries: ${AI_SERVICE_MAX_RETRIES:2}
+    internal-token: ${AI_INTERNAL_TOKEN:}
 
 app:
   cors:
     allowed-origin: ${CORS_ALLOWED_ORIGIN:http://localhost:5173}
   jwt:
-    secret: ${APP_JWT_SECRET:${JWT_SECRET:9a4f2c8d3b7a1e6f45c8a0b3f267d8b1d4e6f3c8a9d2b5f8e3a9c8b5f6v8a3d9}}
-    expirationMs: 86400000
+    secret: ${APP_JWT_SECRET:${JWT_SECRET:}}
+    expirationMs: ${APP_JWT_EXPIRATION_MS:3600000}
+    refreshExpirationMs: ${APP_JWT_REFRESH_EXPIRATION_MS:604800000}
   auth:
-    dev-mode: ${AUTH_DEV_MODE:true}
+    dev-mode: false
+  security:
+    login-rate-limit-max-attempts: ${LOGIN_RATE_LIMIT_MAX_ATTEMPTS:10}
+    login-rate-limit-window-seconds: ${LOGIN_RATE_LIMIT_WINDOW_SECONDS:60}
+  reminders:
+    enabled: ${REMINDERS_ENABLED:true}
+  mail:
+    enabled: ${MAIL_ENABLED:false}
+    host: ${MAIL_HOST:localhost}
   integrations:
     calendar:
       google:

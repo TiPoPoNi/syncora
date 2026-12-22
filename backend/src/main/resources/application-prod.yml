@@ -1,0 +1,53 @@
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL}
+    driver-class-name: org.postgresql.Driver
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+    hikari:
+      pool-name: SyncoraPostgresPool
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:20}
+      minimum-idle: ${DB_POOL_MIN_IDLE:5}
+      connection-timeout: 15000
+      idle-timeout: 300000
+      max-lifetime: 1200000
+      leak-detection-threshold: 10000
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    show-sql: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        jdbc:
+          batch_size: 50
+        order_inserts: true
+        order_updates: true
+  h2:
+    console:
+      enabled: false
+  flyway:
+    enabled: true
+    baseline-on-migrate: ${FLYWAY_BASELINE_ON_MIGRATE:false}
+    validate-on-migrate: true
+
+springdoc:
+  swagger-ui:
+    enabled: ${SWAGGER_UI_ENABLED:false}
+  api-docs:
+    enabled: ${SWAGGER_UI_ENABLED:false}
+
+app:
+  cors:
+    allowed-origin: ${CORS_ALLOWED_ORIGIN:https://tipoponi.github.io}
+  jwt:
+    # Must be provided explicitly in production via APP_JWT_SECRET or JWT_SECRET env var
+    secret: ${APP_JWT_SECRET:${JWT_SECRET:}}
+    expirationMs: ${APP_JWT_EXPIRATION_MS:900000}
+    refreshExpirationMs: ${APP_JWT_REFRESH_EXPIRATION_MS:604800000}
+  auth:
+    dev-mode: false
+  security:
+    login-rate-limit-max-attempts: ${LOGIN_RATE_LIMIT_MAX_ATTEMPTS:10}
+    login-rate-limit-window-seconds: ${LOGIN_RATE_LIMIT_WINDOW_SECONDS:60}

@@ -1,0 +1,54 @@
+services:
+  - type: web
+    name: syncora-ai
+    runtime: docker
+    dockerfilePath: ./ai-service/Dockerfile
+    dockerContext: ./ai-service
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: LLM_PROVIDER
+        value: mock
+      - key: AI_INTERNAL_TOKEN
+        generateValue: true
+
+  - type: web
+    name: syncora-backend
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    plan: free
+    healthCheckPath: /actuator/health/readiness
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: prod
+      - key: SPRING_DATASOURCE_URL
+        sync: false # Provide Neon / Supabase / Render PostgreSQL JDBC URL
+      - key: SPRING_DATASOURCE_USERNAME
+        sync: false
+      - key: SPRING_DATASOURCE_PASSWORD
+        sync: false
+      - key: APP_JWT_SECRET
+        generateValue: true
+      - key: AI_SERVICE_URL
+        fromService:
+          type: web
+          name: syncora-ai
+          property: url
+      - key: AI_INTERNAL_TOKEN
+        fromService:
+          type: web
+          name: syncora-ai
+          envVarKey: AI_INTERNAL_TOKEN
+      - key: CORS_ALLOWED_ORIGIN
+        value: https://tipoponi.github.io
+      - key: SWAGGER_UI_ENABLED
+        value: "true"
+
+databases:
+  - name: syncora-postgres
+    plan: free
+    databaseName: syncora
+    user: syncora

@@ -1,0 +1,29 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:prs_test_db;DB_CLOSE_DELAY=-1;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE
+    driverClassName: org.h2.Driver
+    username: sa
+    password: password
+  jpa:
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.H2Dialect
+  h2:
+    console:
+      enabled: false
+  flyway:
+    baseline-on-migrate: true
+
+app:
+  storage:
+    documents-dir: ${java.io.tmpdir}/syncora-test-docs
+  jwt:
+    secret: ${APP_JWT_SECRET:${JWT_SECRET:c3luY29yYS10ZXN0LWp3dC1zZWNyZXQta2V5LTI1Ni1iaXQtZW50cm9weS10ZXN0aW5n}}
+    expirationMs: ${APP_JWT_EXPIRATION_MS:3600000}
+    refreshExpirationMs: ${APP_JWT_REFRESH_EXPIRATION_MS:86400000}
+  auth:
+    dev-mode: true
+  security:
+    # High default headroom for integration test suites; rate-limit tests override explicitly.
+    login-rate-limit-max-attempts: 500
+    login-rate-limit-window-seconds: 60
