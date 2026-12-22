@@ -50,7 +50,13 @@ public class DeliverableManagementService {
             "pdf", "png", "jpg", "jpeg", "docx", "xlsx", "zip", "txt", "csv", "md"
     );
 
-    private final Path storageDirectory = Paths.get("data", "documents").toAbsolutePath().normalize();
+    @org.springframework.beans.factory.annotation.Value("${app.storage.documents-dir:data/documents}")
+    private String documentsDir = "data/documents";
+
+    private Path getStorageDirectory() {
+        return Paths.get(documentsDir != null && !documentsDir.isBlank() ? documentsDir : "data/documents")
+                .toAbsolutePath().normalize();
+    }
 
     // ==========================================
     // 1. Deliverable CRUD & Retrieval
@@ -216,6 +222,7 @@ public class DeliverableManagementService {
         }
 
         // Ensure storage directory exists
+        Path storageDirectory = getStorageDirectory();
         try {
             if (!Files.exists(storageDirectory)) {
                 Files.createDirectories(storageDirectory);
@@ -310,6 +317,7 @@ public class DeliverableManagementService {
         }
 
         try {
+            Path storageDirectory = getStorageDirectory();
             Path filePath = Paths.get(doc.getFilePath()).normalize();
             if (!filePath.startsWith(storageDirectory)) {
                 throw new SecurityException("Illegal file access attempted outside storage directory.");

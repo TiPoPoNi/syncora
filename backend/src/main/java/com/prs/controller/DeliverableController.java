@@ -8,6 +8,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -39,6 +40,7 @@ public class DeliverableController {
     }
 
     @PostMapping("/api/projects/{projectId}/deliverables")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER', 'API_CLIENT') and @apiScope.has('deliverables:write')")
     public ResponseEntity<DeliverableDto> createDeliverable(
             @PathVariable Long projectId,
             @RequestBody CreateDeliverableRequest req,
@@ -55,6 +57,7 @@ public class DeliverableController {
     }
 
     @PutMapping("/api/deliverables/{deliverableId}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER', 'API_CLIENT') and @apiScope.has('deliverables:write')")
     public ResponseEntity<DeliverableDto> updateDeliverable(
             @PathVariable Long deliverableId,
             @RequestBody UpdateDeliverableRequest req,
@@ -67,6 +70,7 @@ public class DeliverableController {
     // ==========================================
 
     @PostMapping(value = "/api/deliverables/{deliverableId}/documents", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER', 'TEAM_MEMBER', 'WORKER', 'API_CLIENT')")
     public ResponseEntity<DeliverableDocumentDto> uploadDocument(
             @PathVariable Long deliverableId,
             @RequestParam("file") MultipartFile file,
@@ -100,6 +104,7 @@ public class DeliverableController {
     // ==========================================
 
     @PostMapping("/api/deliverables/{deliverableId}/submit")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER', 'TEAM_MEMBER', 'WORKER', 'API_CLIENT')")
     public ResponseEntity<DeliverableDto> submitDeliverable(
             @PathVariable Long deliverableId,
             Authentication authentication) {
@@ -107,6 +112,7 @@ public class DeliverableController {
     }
 
     @PostMapping("/api/deliverables/{deliverableId}/reviews")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER', 'API_CLIENT')")
     public ResponseEntity<DeliverableDto> assignReviewer(
             @PathVariable Long deliverableId,
             @RequestBody Map<String, Object> body,
@@ -120,6 +126,7 @@ public class DeliverableController {
     }
 
     @PostMapping("/api/deliverables/{deliverableId}/reviews/decision")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER', 'CLIENT', 'API_CLIENT')")
     public ResponseEntity<DeliverableApprovalDto> recordDecision(
             @PathVariable Long deliverableId,
             @RequestBody ApprovalDecisionRequest req,
@@ -137,6 +144,7 @@ public class DeliverableController {
     // ==========================================
 
     @PostMapping("/api/tasks/{taskId}/approval-gates")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER', 'API_CLIENT')")
     public ResponseEntity<TaskApprovalGateDto> configureTaskGate(
             @PathVariable Long taskId,
             @RequestBody ConfigureTaskGateRequest req,
@@ -151,6 +159,7 @@ public class DeliverableController {
     }
 
     @DeleteMapping("/api/approval-gates/{gateId}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER', 'API_CLIENT')")
     public ResponseEntity<Void> deleteTaskGate(
             @PathVariable Long gateId,
             Authentication authentication) {

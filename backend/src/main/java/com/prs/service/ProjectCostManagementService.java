@@ -4,6 +4,7 @@ import com.prs.dto.*;
 import com.prs.entity.*;
 import com.prs.repository.*;
 import com.prs.tenant.TenantAccessDeniedException;
+import com.prs.tenant.TenantAuthorizationHelper;
 import com.prs.tenant.TenantContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -34,6 +35,7 @@ public class ProjectCostManagementService {
     private final ProjectExpenseRepository expenseRepository;
     private final TaskRepository taskRepository;
     private final WorkerRepository workerRepository;
+    private final TenantAuthorizationHelper tenantAuthorizationHelper;
 
     // ==========================================
     // 1. Project Budget Management
@@ -66,7 +68,9 @@ public class ProjectCostManagementService {
             budget.setApprovedBudget(budget.getInitialBudget());
         }
         if (req.getCurrency() != null && !req.getCurrency().isBlank()) {
-            budget.setCurrency(req.getCurrency().trim().toUpperCase());
+            budget.setCurrency(normalizeCurrencyCode(req.getCurrency()));
+        } else if (budget.getCurrency() == null || budget.getCurrency().isBlank()) {
+            budget.setCurrency("INR");
         }
         if (req.getNotes() != null) {
             budget.setNotes(req.getNotes());
@@ -169,13 +173,23 @@ public class ProjectCostManagementService {
             req.setIssueDate(LocalDate.now());
         }
 
+        String projectCurrency = resolveProjectCurrency(projectId);
+        String requestedCurrency = (req.getCurrency() != null && !req.getCurrency().isBlank())
+                ? normalizeCurrencyCode(req.getCurrency())
+                : projectCurrency;
+        assertSingleCurrencyMatch(projectCurrency, requestedCurrency, "Quotation");
+
+        if (req.getTaxAmount() != null && req.getTaxAmount().compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Tax amount cannot be negative.");
+        }
+
         VendorQuotation quotation = new VendorQuotation();
         quotation.setProject(project);
         quotation.setVendor(vendor);
         quotation.setQuoteReference(req.getQuoteReference().trim());
         quotation.setIssueDate(req.getIssueDate());
         quotation.setValidUntil(req.getValidUntil());
-        quotation.setCurrency(req.getCurrency() != null ? req.getCurrency().toUpperCase() : "INR");
+        quotation.setCurrency(requestedCurrency);
         quotation.setTaxAmount(req.getTaxAmount() != null ? req.getTaxAmount().setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO);
         quotation.setNotes(req.getNotes());
         quotation.setStatus(QuotationStatus.RECEIVED);
@@ -187,6 +201,9 @@ public class ProjectCostManagementService {
                 if (itemDto.getDescription() == null || itemDto.getDescription().isBlank()) continue;
                 BigDecimal qty = itemDto.getQuantity() != null ? itemDto.getQuantity() : BigDecimal.ONE;
                 BigDecimal unitPrice = itemDto.getUnitPrice() != null ? itemDto.getUnitPrice() : BigDecimal.ZERO;
+                if (qty.compareTo(BigDecimal.ZERO) <= 0 || unitPrice.compareTo(BigDecimal.ZERO) < 0) {
+                    throw new IllegalArgumentException("Quotation line quantity must be positive and unit price cannot be negative.");
+                }
                 BigDecimal lineSubtotal = qty.multiply(unitPrice).setScale(2, RoundingMode.HALF_UP);
 
                 QuotationItem item = new QuotationItem();
@@ -256,6 +273,12 @@ public class ProjectCostManagementService {
             }
         }
 
+        String projectCurrency = resolveProjectCurrency(projectId);
+        String poCurrency = (req.getCurrency() != null && !req.getCurrency().isBlank())
+                ? normalizeCurrencyCode(req.getCurrency())
+                : projectCurrency;
+        assertSingleCurrencyMatch(projectCurrency, poCurrency, "Purchase Order");
+
         PurchaseOrder po = new PurchaseOrder();
         po.setPoReference(req.getPoReference().trim());
         po.setProject(project);
@@ -263,7 +286,7 @@ public class ProjectCostManagementService {
         po.setQuotation(quotation);
         po.setOrderDate(req.getOrderDate() != null ? req.getOrderDate() : LocalDate.now());
         po.setExpectedDeliveryDate(req.getExpectedDeliveryDate());
-        po.setCurrency(req.getCurrency() != null ? req.getCurrency().toUpperCase() : "INR");
+        po.setCurrency(poCurrency);
         po.setNotes(req.getNotes());
         po.setApprovalStatus(PoApprovalStatus.DRAFT);
         po.setDeliveryStatus(PoDeliveryStatus.PENDING);
@@ -275,6 +298,9 @@ public class ProjectCostManagementService {
                 if (lineDto.getDescription() == null || lineDto.getDescription().isBlank()) continue;
                 BigDecimal qty = lineDto.getQuantity() != null ? lineDto.getQuantity() : BigDecimal.ONE;
                 BigDecimal unitPrice = lineDto.getUnitPrice() != null ? lineDto.getUnitPrice() : BigDecimal.ZERO;
+                if (qty.compareTo(BigDecimal.ZERO) <= 0 || unitPrice.compareTo(BigDecimal.ZERO) < 0) {
+                    throw new IllegalArgumentException("Purchase order line quantity must be strictly positive and unit price non-negative.");
+                }
                 BigDecimal lineTotal = qty.multiply(unitPrice).setScale(2, RoundingMode.HALF_UP);
 
                 PurchaseOrderLine line = new PurchaseOrderLine();
@@ -301,6 +327,14 @@ public class ProjectCostManagementService {
                 .orElseThrow(() -> new IllegalArgumentException("Purchase order not found: " + poId));
         validateProjectTenant(po.getProject());
 
+        PoApprovalStatus currentStatus = po.getApprovalStatus();
+        if (currentStatus == PoApprovalStatus.CANCELLED && status != PoApprovalStatus.CANCELLED) {
+            throw new IllegalStateException("Cancelled purchase orders cannot transition to " + status + ".");
+        }
+        if (po.getDeliveryStatus() == PoDeliveryStatus.DELIVERED && status == PoApprovalStatus.DRAFT) {
+            throw new IllegalStateException("Delivered purchase orders cannot be reverted to DRAFT.");
+        }
+
         po.setApprovalStatus(status);
         if (status == PoApprovalStatus.APPROVED) {
             po.setApprovedBy(username);
@@ -319,8 +353,19 @@ public class ProjectCostManagementService {
                 .orElseThrow(() -> new IllegalArgumentException("Purchase order not found: " + poId));
         validateProjectTenant(po.getProject());
 
+        if (po.getApprovalStatus() == PoApprovalStatus.CANCELLED) {
+            throw new IllegalStateException("Cannot record deliveries against a CANCELLED purchase order.");
+        }
+        if (po.getApprovalStatus() == PoApprovalStatus.DRAFT || po.getApprovalStatus() == PoApprovalStatus.PENDING_APPROVAL) {
+            throw new IllegalStateException("Purchase order must be APPROVED before deliveries can be recorded.");
+        }
+
         if (req.getQuantityDelivered() == null || req.getQuantityDelivered().compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("Delivered quantity must be greater than zero.");
+        }
+        if (req.getDeliveryReference() != null && !req.getDeliveryReference().isBlank()
+                && deliveryRepository.existsByPurchaseOrderIdAndDeliveryReferenceIgnoreCase(po.getId(), req.getDeliveryReference().trim())) {
+            throw new IllegalArgumentException("Duplicate delivery reference '" + req.getDeliveryReference().trim() + "' for this purchase order.");
         }
         if (req.getActualDeliveryDate() == null) {
             req.setActualDeliveryDate(LocalDate.now());
@@ -338,7 +383,13 @@ public class ProjectCostManagementService {
 
         if (targetLine != null) {
             BigDecimal currentDelivered = targetLine.getDeliveredQuantity() != null ? targetLine.getDeliveredQuantity() : BigDecimal.ZERO;
-            targetLine.setDeliveredQuantity(currentDelivered.add(req.getQuantityDelivered()).setScale(2, RoundingMode.HALF_UP));
+            BigDecimal nextDelivered = currentDelivered.add(req.getQuantityDelivered()).setScale(2, RoundingMode.HALF_UP);
+            if (nextDelivered.compareTo(targetLine.getQuantity()) > 0) {
+                throw new IllegalArgumentException(String.format(
+                        "Over-delivery rejected: line '%s' ordered %.2f units (already delivered %.2f, requested +%.2f = %.2f).",
+                        targetLine.getDescription(), targetLine.getQuantity(), currentDelivered, req.getQuantityDelivered(), nextDelivered));
+            }
+            targetLine.setDeliveredQuantity(nextDelivered);
             purchaseOrderLineRepository.save(targetLine);
         }
 
@@ -443,11 +494,17 @@ public class ProjectCostManagementService {
             }
         }
 
+        String projectCurrency = resolveProjectCurrency(projectId);
+        String expenseCurrency = (req.getCurrency() != null && !req.getCurrency().isBlank())
+                ? normalizeCurrencyCode(req.getCurrency())
+                : projectCurrency;
+        assertSingleCurrencyMatch(projectCurrency, expenseCurrency, "Expense");
+
         ProjectExpense expense = new ProjectExpense();
         expense.setProject(project);
         expense.setCategory(req.getCategory());
         expense.setAmount(req.getAmount().setScale(2, RoundingMode.HALF_UP));
-        expense.setCurrency(req.getCurrency() != null ? req.getCurrency().toUpperCase() : "INR");
+        expense.setCurrency(expenseCurrency);
         expense.setExpenseDate(req.getExpenseDate());
         expense.setDescription(req.getDescription().trim());
         expense.setTask(task);
@@ -532,9 +589,31 @@ public class ProjectCostManagementService {
     }
 
     private void validateProjectTenant(Project project) {
-        Long tenantId = TenantContext.getTenantId();
-        if (tenantId != null && project.getOrganization() != null && !project.getOrganization().getId().equals(tenantId)) {
-            throw new TenantAccessDeniedException("Access denied: Project does not belong to active organization.");
+        tenantAuthorizationHelper.assertEntityBelongsToActiveTenant(project.getOrganization(), "Project");
+    }
+
+    private String resolveProjectCurrency(Long projectId) {
+        return budgetRepository.findByProjectId(projectId)
+                .map(ProjectBudget::getCurrency)
+                .filter(c -> c != null && !c.isBlank())
+                .map(String::trim)
+                .map(String::toUpperCase)
+                .orElse("INR");
+    }
+
+    private String normalizeCurrencyCode(String rawCurrency) {
+        String code = rawCurrency.trim().toUpperCase();
+        if (!code.matches("^[A-Z]{3}$")) {
+            throw new IllegalArgumentException("Invalid ISO 4217 currency code: " + rawCurrency);
+        }
+        return code;
+    }
+
+    private void assertSingleCurrencyMatch(String projectCurrency, String itemCurrency, String entityLabel) {
+        if (!projectCurrency.equalsIgnoreCase(itemCurrency)) {
+            throw new IllegalArgumentException(String.format(
+                    "Single-currency policy violation: %s currency (%s) must match project budget currency (%s).",
+                    entityLabel, itemCurrency, projectCurrency));
         }
     }
 

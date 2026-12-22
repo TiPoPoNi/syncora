@@ -7,6 +7,7 @@ import com.prs.service.ProjectCostManagementService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
@@ -34,6 +35,7 @@ public class ProjectCostController {
     }
 
     @PostMapping("/api/projects/{projectId}/budget")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER', 'API_CLIENT') and @apiScope.has('costs:write')")
     public ResponseEntity<ProjectBudgetDto> setBudget(
             @PathVariable Long projectId,
             @RequestBody SetBudgetRequest req,
@@ -42,6 +44,7 @@ public class ProjectCostController {
     }
 
     @PostMapping("/api/projects/{projectId}/budget/approve")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER', 'API_CLIENT') and @apiScope.has('costs:write')")
     public ResponseEntity<ProjectBudgetDto> approveBudget(
             @PathVariable Long projectId,
             Authentication authentication) {
@@ -49,6 +52,7 @@ public class ProjectCostController {
     }
 
     @PostMapping("/api/projects/{projectId}/budget/revisions")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER', 'API_CLIENT') and @apiScope.has('costs:write')")
     public ResponseEntity<BudgetRevisionDto> reviseBudget(
             @PathVariable Long projectId,
             @RequestBody ReviseBudgetRequest req,
@@ -82,6 +86,7 @@ public class ProjectCostController {
     }
 
     @PostMapping("/api/projects/{projectId}/quotations")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER', 'API_CLIENT') and @apiScope.has('costs:write')")
     public ResponseEntity<VendorQuotationDto> createQuotation(
             @PathVariable Long projectId,
             @RequestBody CreateQuotationRequest req) {
@@ -90,6 +95,7 @@ public class ProjectCostController {
     }
 
     @PutMapping("/api/quotations/{quotationId}/status")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER', 'API_CLIENT') and @apiScope.has('costs:write')")
     public ResponseEntity<VendorQuotationDto> updateQuotationStatus(
             @PathVariable Long quotationId,
             @RequestBody Map<String, String> body) {
@@ -116,6 +122,7 @@ public class ProjectCostController {
     }
 
     @PostMapping("/api/projects/{projectId}/purchase-orders")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER', 'API_CLIENT') and @apiScope.has('costs:write')")
     public ResponseEntity<PurchaseOrderDto> createPurchaseOrder(
             @PathVariable Long projectId,
             @RequestBody CreatePurchaseOrderRequest req,
@@ -125,6 +132,7 @@ public class ProjectCostController {
     }
 
     @PutMapping("/api/purchase-orders/{poId}/status")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER', 'API_CLIENT') and @apiScope.has('costs:write')")
     public ResponseEntity<PurchaseOrderDto> updatePurchaseOrderStatus(
             @PathVariable Long poId,
             @RequestBody Map<String, String> body,
@@ -142,6 +150,7 @@ public class ProjectCostController {
     // ==========================================
 
     @PostMapping("/api/purchase-orders/{poId}/deliveries")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER', 'VENDOR', 'API_CLIENT') and @apiScope.has('costs:write')")
     public ResponseEntity<PurchaseOrderDeliveryDto> recordDelivery(
             @PathVariable Long poId,
             @RequestBody RecordDeliveryRequest req,
@@ -165,6 +174,7 @@ public class ProjectCostController {
     }
 
     @PostMapping("/api/projects/{projectId}/expenses")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER', 'API_CLIENT') and @apiScope.has('costs:write')")
     public ResponseEntity<ProjectExpenseDto> recordExpense(
             @PathVariable Long projectId,
             @RequestBody RecordExpenseRequest req,

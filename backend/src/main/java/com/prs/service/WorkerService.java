@@ -6,13 +6,13 @@ import com.prs.entity.Worker;
 import com.prs.repository.OrganizationRepository;
 import com.prs.repository.UserRepository;
 import com.prs.repository.WorkerRepository;
-import com.prs.tenant.TenantAccessDeniedException;
-import com.prs.tenant.TenantContext;
+import com.prs.tenant.TenantAuthorizationHelper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 @Service
@@ -22,15 +22,13 @@ public class WorkerService {
     private final UserRepository userRepository;
     private final OrganizationRepository organizationRepository;
     private final com.prs.repository.TaskAssignmentRepository taskAssignmentRepository;
+    private final TenantAuthorizationHelper tenantAuthorizationHelper;
 
     public List<WorkerDto> getAllWorkers() {
-        Long tenantId = TenantContext.getTenantId();
-        List<Worker> workers;
-        if (tenantId != null) {
-            workers = workerRepository.findByOrganizationId(tenantId);
-        } else {
-            workers = workerRepository.findAll();
-        }
+        Optional<Long> authorizedTenant = tenantAuthorizationHelper.resolveAuthorizedTenantId();
+        List<Worker> workers = authorizedTenant
+                .map(workerRepository::findByOrganizationId)
+                .orElseGet(workerRepository::findAll);
         return workers.stream().map(this::mapToDto).collect(Collectors.toList());
     }
 
@@ -44,13 +42,7 @@ public class WorkerService {
         Worker worker = new Worker();
         BeanUtils.copyProperties(workerDto, worker, "id", "createdAt", "updatedAt");
         
-        Organization org = TenantContext.getOrganization();
-        if (org == null && TenantContext.getTenantId() != null) {
-            org = organizationRepository.findById(TenantContext.getTenantId()).orElse(null);
-        }
-        if (org == null) {
-            org = organizationRepository.findAll().stream().findFirst().orElse(null);
-        }
+        Organization org = tenantAuthorizationHelper.requireActiveOrganization();
         worker.setOrganization(org);
 
         if (workerDto.getUserId() != null) {
@@ -76,10 +68,7 @@ public class WorkerService {
     }
 
     private void validateTenantAccess(Worker worker) {
-        Long tenantId = TenantContext.getTenantId();
-        if (tenantId != null && worker.getOrganization() != null && !worker.getOrganization().getId().equals(tenantId)) {
-            throw new TenantAccessDeniedException("Access denied: Worker does not belong to active organization.");
-        }
+        tenantAuthorizationHelper.assertEntityBelongsToActiveTenant(worker.getOrganization(), "Worker");
     }
 
     private WorkerDto mapToDto(Worker worker) {

@@ -70,6 +70,9 @@ public class UserPreference {
     @Column(name = "vendor_delay_notify")
     private Boolean vendorDelayNotify = true;
 
+    @Column(name = "recommendation_alerts_notify")
+    private Boolean recommendationAlertsNotify = true;
+
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 
@@ -96,6 +99,7 @@ public class UserPreference {
         if (projectRiskAlertsNotify == null) projectRiskAlertsNotify = true;
         if (approvalRequestsNotify == null) approvalRequestsNotify = true;
         if (vendorDelayNotify == null) vendorDelayNotify = true;
+        if (recommendationAlertsNotify == null) recommendationAlertsNotify = true;
     }
 
     @PreUpdate

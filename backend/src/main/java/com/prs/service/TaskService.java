@@ -3,15 +3,20 @@ package com.prs.service;
 import com.prs.dto.TaskDto;
 import com.prs.entity.*;
 import com.prs.repository.*;
-import com.prs.tenant.TenantAccessDeniedException;
-import com.prs.tenant.TenantContext;
+import com.prs.security.ProjectAuthorizationService;
+import com.prs.tenant.TenantAuthorizationHelper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -28,18 +33,68 @@ public class TaskService {
     private final TaskDependencyRepository taskDependencyRepository;
     private final TaskApprovalGateRepository taskGateRepository;
     private final ProjectScheduleService projectScheduleService;
+    private final ProjectAuthorizationService projectAuthorizationService;
+    private final TenantAuthorizationHelper tenantAuthorizationHelper;
 
     @Transactional(readOnly = true)
     public List<TaskDto> getAllTasks() {
-        Long tenantId = TenantContext.getTenantId();
-        List<Task> tasks = taskRepository.findAll();
-        if (tenantId != null) {
-            tasks = tasks.stream()
-                    .filter(t -> t.getProject() != null && t.getProject().getOrganization() != null 
-                            && t.getProject().getOrganization().getId().equals(tenantId))
-                    .collect(Collectors.toList());
-        }
+        Optional<Long> authorizedTenant = tenantAuthorizationHelper.resolveAuthorizedTenantId();
+        List<Task> tasks = authorizedTenant
+                .map(taskRepository::findByOrganizationIdWithProject)
+                .orElseGet(taskRepository::findAllWithProject);
         return tasks.stream().map(this::mapToDto).collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
+    public Page<TaskDto> searchTasks(
+            Long projectId,
+            TaskStatus status,
+            Priority priority,
+            String query,
+            int page,
+            int size,
+            String sortBy,
+            String sortDir) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(100, Math.max(1, size));
+        String needle = (query == null || query.isBlank()) ? null : query.trim().toLowerCase();
+
+        List<TaskDto> filtered = getAllTasks().stream()
+                .filter(t -> projectId == null || projectId.equals(t.getProjectId()))
+                .filter(t -> status == null || t.getStatus() == status)
+                .filter(t -> priority == null || t.getPriority() == priority)
+                .filter(t -> needle == null
+                        || (t.getName() != null && t.getName().toLowerCase().contains(needle))
+                        || (t.getDescription() != null && t.getDescription().toLowerCase().contains(needle)))
+                .collect(Collectors.toList());
+
+        Comparator<TaskDto> comparator = resolveTaskComparator(sortBy);
+        if ("desc".equalsIgnoreCase(sortDir)) {
+            comparator = comparator.reversed();
+        }
+        filtered.sort(comparator);
+
+        int fromIdx = Math.min(safePage * safeSize, filtered.size());
+        int toIdx = Math.min(fromIdx + safeSize, filtered.size());
+        Sort.Direction direction = "desc".equalsIgnoreCase(sortDir) ? Sort.Direction.DESC : Sort.Direction.ASC;
+        return new PageImpl<>(
+                filtered.subList(fromIdx, toIdx),
+                PageRequest.of(safePage, safeSize, Sort.by(direction, sortBy == null ? "id" : sortBy)),
+                filtered.size()
+        );
+    }
+
+    private Comparator<TaskDto> resolveTaskComparator(String sortBy) {
+        if ("name".equalsIgnoreCase(sortBy)) {
+            return Comparator.comparing(t -> t.getName() != null ? t.getName().toLowerCase() : "");
+        }
+        if ("plannedStartDate".equalsIgnoreCase(sortBy) || "deadline".equalsIgnoreCase(sortBy)) {
+            return Comparator.comparing(TaskDto::getPlannedStartDate, Comparator.nullsLast(Comparator.naturalOrder()));
+        }
+        if ("priority".equalsIgnoreCase(sortBy)) {
+            return Comparator.comparing(t -> t.getPriority() != null ? t.getPriority().ordinal() : Integer.MAX_VALUE);
+        }
+        return Comparator.comparing(TaskDto::getId, Comparator.nullsLast(Comparator.naturalOrder()));
     }
 
     @Transactional(readOnly = true)
@@ -109,6 +164,7 @@ public class TaskService {
                 () -> new IllegalArgumentException("Task not found: " + id)
         );
         validateTenantAccess(task);
+        projectAuthorizationService.assertCanUpdateTask(task);
 
         if (taskDto.getName() != null && !taskDto.getName().trim().isEmpty()) {
             task.setName(taskDto.getName().trim());
@@ -175,6 +231,7 @@ public class TaskService {
                 () -> new IllegalArgumentException("Task not found: " + id)
         );
         validateTenantAccess(task);
+        projectAuthorizationService.assertCanManageProject(task.getProject());
 
         Long projectId = task.getProject() != null ? task.getProject().getId() : null;
 
@@ -283,8 +340,8 @@ public class TaskService {
             return;
         }
 
-        // Assign to new worker
-        Worker worker = workerRepository.findById(assignedWorkerId).orElseThrow(
+        // Acquire pessimistic row lock on worker before validating availability and assigning
+        Worker worker = workerRepository.findByIdForUpdate(assignedWorkerId).orElseThrow(
                 () -> new IllegalArgumentException("Worker not found: " + assignedWorkerId)
         );
 
@@ -320,10 +377,7 @@ public class TaskService {
     }
 
     private void validateProjectTenantAccess(Project project) {
-        Long tenantId = TenantContext.getTenantId();
-        if (tenantId != null && project.getOrganization() != null && !project.getOrganization().getId().equals(tenantId)) {
-            throw new TenantAccessDeniedException("Access denied: Project does not belong to active organization.");
-        }
+        tenantAuthorizationHelper.assertEntityBelongsToActiveTenant(project.getOrganization(), "Project");
     }
 
     private TaskDto mapToDto(Task task) {

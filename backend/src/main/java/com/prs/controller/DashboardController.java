@@ -58,10 +58,14 @@ public class DashboardController {
         }
 
         Set<Long> projectIds = allProjects.stream().map(Project::getId).collect(Collectors.toSet());
-        List<Task> allTasks = taskRepository.findAll().stream()
+        List<Task> allTasks = (tenantId != null
+                ? taskRepository.findByOrganizationIdWithProject(tenantId)
+                : taskRepository.findAllWithProject()).stream()
                 .filter(t -> t.getProject() != null && projectIds.contains(t.getProject().getId()))
                 .collect(Collectors.toList());
-        List<TaskAssignment> allAssignments = taskAssignmentRepository.findAll().stream()
+        List<TaskAssignment> allAssignments = (tenantId != null
+                ? taskAssignmentRepository.findByOrganizationIdWithRelations(tenantId)
+                : taskAssignmentRepository.findAllWithRelations()).stream()
                 .filter(a -> a.getTask() != null && a.getTask().getProject() != null && projectIds.contains(a.getTask().getProject().getId()))
                 .collect(Collectors.toList());
 

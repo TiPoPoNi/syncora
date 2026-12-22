@@ -13,7 +13,7 @@ import com.prs.repository.ClientRepository;
 import com.prs.repository.DeliverableRepository;
 import com.prs.repository.OrganizationRepository;
 import com.prs.repository.ProjectRepository;
-import com.prs.tenant.TenantAccessDeniedException;
+import com.prs.tenant.TenantAuthorizationHelper;
 import com.prs.tenant.TenantContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -34,17 +35,16 @@ public class ClientService {
     private final OrganizationRepository organizationRepository;
     private final ProjectRepository projectRepository;
     private final DeliverableRepository deliverableRepository;
+    private final TenantAuthorizationHelper tenantAuthorizationHelper;
 
     private static final Pattern EMAIL_PATTERN = Pattern.compile("^[A-Za-z0-9+_.-]+@([A-Za-z0-9.-]+\\.[A-Za-z]{2,})$");
 
     public List<ClientDto> getAllClients() {
-        Long tenantId = TenantContext.getTenantId();
-        List<Client> clients;
-        if (tenantId != null) {
-            clients = clientRepository.findByOrganizationId(tenantId);
-        } else {
-            clients = clientRepository.findAll();
-        }
+        Optional<Long> authorizedTenant = tenantAuthorizationHelper.resolveAuthorizedTenantId();
+        List<Client> clients = authorizedTenant
+                .map(clientRepository::findByOrganizationId)
+                .orElseGet(clientRepository::findAll);
+        Long tenantId = authorizedTenant.orElse(null);
         return clients.stream().map(c -> mapToDtoWithCounts(c, tenantId)).collect(Collectors.toList());
     }
 
@@ -153,13 +153,7 @@ public class ClientService {
         client.setAddress(clientDto.getAddress() != null && !clientDto.getAddress().trim().isEmpty() ? clientDto.getAddress().trim() : null);
         client.setStatus(clientDto.getStatus() != null && !clientDto.getStatus().isBlank() ? clientDto.getStatus().trim().toUpperCase() : "ACTIVE");
 
-        Organization org = TenantContext.getOrganization();
-        if (org == null && TenantContext.getTenantId() != null) {
-            org = organizationRepository.findById(TenantContext.getTenantId()).orElse(null);
-        }
-        if (org == null) {
-            org = organizationRepository.findAll().stream().findFirst().orElse(null);
-        }
+        Organization org = tenantAuthorizationHelper.requireActiveOrganization();
         client.setOrganization(org);
 
         Client saved = clientRepository.save(client);
@@ -253,10 +247,7 @@ public class ClientService {
     }
 
     private void validateTenantAccess(Client client) {
-        Long tenantId = TenantContext.getTenantId();
-        if (tenantId != null && client.getOrganization() != null && !client.getOrganization().getId().equals(tenantId)) {
-            throw new TenantAccessDeniedException("Access denied: Client does not belong to active organization.");
-        }
+        tenantAuthorizationHelper.assertEntityBelongsToActiveTenant(client.getOrganization(), "Client");
     }
 
     private ClientDto mapToDto(Client client) {

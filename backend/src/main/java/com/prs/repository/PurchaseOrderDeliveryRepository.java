@@ -8,4 +8,5 @@ import java.util.List;
 @Repository
 public interface PurchaseOrderDeliveryRepository extends JpaRepository<PurchaseOrderDelivery, Long> {
     List<PurchaseOrderDelivery> findByPurchaseOrderId(Long purchaseOrderId);
+    boolean existsByPurchaseOrderIdAndDeliveryReferenceIgnoreCase(Long purchaseOrderId, String deliveryReference);
 }
