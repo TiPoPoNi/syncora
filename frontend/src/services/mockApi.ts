@@ -149,21 +149,84 @@ function computeCpmForProject(projectId: number) {
   const allTasks = getStorage<MockTask[]>('tasks', INITIAL_TASKS);
   const edges = buildDependencyEdges(allTasks);
   const projTasks = allTasks.filter((t) => t.projectId === project.id);
-
-  let cursorDay = 1;
   const startBase = project.startDate || '2026-11-01';
-  const taskMap = new Map<number, MockTask>();
-  projTasks.forEach((t) => taskMap.set(t.id, t));
 
-  const cpmTasks = projTasks.map((t, idx) => {
-    const preds = edges.filter((e) => e.taskId === t.id).map((e) => e.predecessorTaskId);
-    const succs = edges.filter((e) => e.predecessorTaskId === t.id).map((e) => e.taskId);
-    const dur = Math.max(1, t.estimatedDuration || 5);
-    const es = cursorDay;
-    const ef = es + dur - 1;
-    const isCritical = t.priority === 'CRITICAL' || succs.length > 0 || idx === projTasks.length - 1;
-    const slack = isCritical && idx !== 2 ? 0 : 2;
-    cursorDay = Math.max(cursorDay + 2, ef + (preds.length > 0 ? 1 : 0));
+  // Client-side Kahn topological sort & Forward/Backward CPM pass for authentic demo calculations
+  const inDegree = new Map<number, number>();
+  const predsMap = new Map<number, number[]>();
+  const succsMap = new Map<number, number[]>();
+  projTasks.forEach((t) => {
+    inDegree.set(t.id, 0);
+    predsMap.set(t.id, []);
+    succsMap.set(t.id, []);
+  });
+
+  edges.forEach((e) => {
+    if (predsMap.has(e.taskId) && succsMap.has(e.predecessorTaskId)) {
+      predsMap.get(e.taskId)!.push(e.predecessorTaskId);
+      succsMap.get(e.predecessorTaskId)!.push(e.taskId);
+      inDegree.set(e.taskId, (inDegree.get(e.taskId) || 0) + 1);
+    }
+  });
+
+  const queue: MockTask[] = projTasks.filter((t) => (inDegree.get(t.id) || 0) === 0);
+  const topo: MockTask[] = [];
+  const tempIn = new Map(inDegree);
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    topo.push(cur);
+    for (const sId of succsMap.get(cur.id) || []) {
+      const next = (tempIn.get(sId) || 1) - 1;
+      tempIn.set(sId, next);
+      if (next === 0) {
+        const sTask = projTasks.find((t) => t.id === sId);
+        if (sTask) queue.push(sTask);
+      }
+    }
+  }
+  const ordered = topo.length === projTasks.length ? topo : projTasks;
+
+  const esMap = new Map<number, number>();
+  const efMap = new Map<number, number>();
+  const durMap = new Map<number, number>();
+
+  for (const t of ordered) {
+    const dur = Math.max(0, t.estimatedDuration ?? 5);
+    durMap.set(t.id, dur);
+    let es = 0;
+    for (const pId of predsMap.get(t.id) || []) {
+      es = Math.max(es, efMap.get(pId) || 0);
+    }
+    esMap.set(t.id, es);
+    efMap.set(t.id, es + dur);
+  }
+
+  const projectDur = Array.from(efMap.values()).reduce((m, v) => Math.max(m, v), 0);
+  const lsMap = new Map<number, number>();
+  const lfMap = new Map<number, number>();
+
+  for (let i = ordered.length - 1; i >= 0; i--) {
+    const t = ordered[i];
+    const dur = durMap.get(t.id) || 0;
+    const succs = succsMap.get(t.id) || [];
+    const lf = succs.length === 0
+      ? projectDur
+      : succs.reduce((m, sId) => Math.min(m, lsMap.get(sId) ?? projectDur), projectDur);
+    lfMap.set(t.id, lf);
+    lsMap.set(t.id, lf - dur);
+  }
+
+  const cpmTasks = ordered.map((t) => {
+    const preds = predsMap.get(t.id) || [];
+    const succs = succsMap.get(t.id) || [];
+    const dur = durMap.get(t.id) || 0;
+    const es = esMap.get(t.id) || 0;
+    const ef = efMap.get(t.id) || 0;
+    const ls = lsMap.get(t.id) || 0;
+    const lf = lfMap.get(t.id) || 0;
+    const slack = Math.max(0, ls - es);
+    const esDate = t.plannedStartDate || addDays(startBase, es);
+    const efDate = t.plannedFinishDate || addDays(esDate, Math.max(0, dur - 1));
 
     return {
       taskId: t.id,
@@ -171,14 +234,14 @@ function computeCpmForProject(projectId: number) {
       duration: dur,
       earlyStart: es,
       earlyFinish: ef,
-      lateStart: es + slack,
-      lateFinish: ef + slack,
+      lateStart: ls,
+      lateFinish: lf,
       totalSlack: slack,
       critical: slack === 0,
-      earlyStartDate: t.plannedStartDate || addDays(startBase, es - 1),
-      earlyFinishDate: t.plannedFinishDate || addDays(startBase, ef),
-      lateStartDate: addDays(t.plannedStartDate || addDays(startBase, es - 1), slack),
-      lateFinishDate: addDays(t.plannedFinishDate || addDays(startBase, ef), slack),
+      earlyStartDate: esDate,
+      earlyFinishDate: efDate,
+      lateStartDate: addDays(esDate, slack),
+      lateFinishDate: addDays(efDate, slack),
       predecessorTaskIds: preds,
       successorTaskIds: succs,
     };
@@ -186,18 +249,17 @@ function computeCpmForProject(projectId: number) {
 
   const criticalItems = cpmTasks.filter((c) => c.critical);
   const criticalTaskIds = criticalItems.map((c) => c.taskId);
-  const minDuration = cpmTasks.reduce((max, c) => Math.max(max, c.earlyFinish), 0) || 1;
-  const earliestProjected =
-    cpmTasks.length > 0
-      ? cpmTasks[cpmTasks.length - 1].earlyFinishDate
-      : project.expectedCompletionDate || addDays(startBase, 14);
+  const earliestProjected = cpmTasks.reduce(
+    (maxD, c) => (c.earlyFinishDate > maxD ? c.earlyFinishDate : maxD),
+    startBase
+  );
 
   return {
     projectId: project.id,
     projectName: project.name,
     projectStartDate: startBase,
     earliestProjectedCompletion: earliestProjected,
-    minimumDurationWorkingDays: minDuration,
+    minimumDurationWorkingDays: projectDur || 1,
     tasks: cpmTasks,
     criticalTaskIds,
     representativeCriticalPath: criticalTaskIds,
@@ -300,12 +362,13 @@ export async function handleMockRequest(config: any): Promise<any> {
   if (urlPath === '/auth/login' && method === 'post') {
     const body = parseBody(config);
     const rawIdent = String(body.username || body.identifier || 'admin').trim().toLowerCase();
-    const orgCode = (body.organizationCode || (rawIdent.startsWith('stk-') ? 'STK' : 'ACM')).toUpperCase();
+    const requestedOrg = (body.organizationCode || (rawIdent.startsWith('stk-') ? 'STK' : 'NEX')).toUpperCase();
+    const orgCode = requestedOrg === 'STK' ? 'STK' : 'NEX';
 
     let username = rawIdent;
     let role = 'ADMIN';
     let userRole = 'ORGANIZATION_OWNER';
-    let empId = orgCode === 'STK' ? 'STK-EMP-0001' : 'ACM-EMP-0001';
+    let empId = orgCode === 'STK' ? 'STK-EMP-0001' : `${orgCode}-EMP-0001`;
 
     if (rawIdent.includes('manager') || rawIdent.includes('emp-0002')) {
       username = 'manager';
@@ -333,8 +396,8 @@ export async function handleMockRequest(config: any): Promise<any> {
       userRole = 'ORGANIZATION_OWNER';
     }
 
-    const orgName = orgCode === 'STK' ? 'Stark Industries' : 'Acme Corporation';
-    const orgSlug = orgCode === 'STK' ? 'stark-industries' : 'acme';
+    const orgName = orgCode === 'STK' ? 'Stark Industries' : 'Nexora Technologies';
+    const orgSlug = orgCode === 'STK' ? 'stark-industries' : 'nexora-technologies';
     const orgId = orgCode === 'STK' ? 2 : 1;
 
     return ok({
@@ -343,7 +406,7 @@ export async function handleMockRequest(config: any): Promise<any> {
       role,
       userRole,
       token: 'demo_live_jwt_token_syncora_2026',
-      email: `${username}@${orgSlug}.com`,
+      email: `${username}@${orgSlug}.example`,
       organizationId: orgId,
       organizationName: orgName,
       organizationSlug: orgSlug,
@@ -352,12 +415,12 @@ export async function handleMockRequest(config: any): Promise<any> {
       memberships: [
         {
           organizationId: 1,
-          organizationName: 'Acme Corporation',
-          organizationSlug: 'acme',
-          organizationCode: 'ACM',
+          organizationName: 'Nexora Technologies',
+          organizationSlug: 'nexora-technologies',
+          organizationCode: 'NEX',
           role: 'ORGANIZATION_OWNER',
           status: 'ACTIVE',
-          employeeId: 'ACM-EMP-0001',
+          employeeId: 'NEX-EMP-0001',
         },
         {
           organizationId: 2,
@@ -421,10 +484,10 @@ export async function handleMockRequest(config: any): Promise<any> {
       return fail('Invalid or expired invitation token.', 400);
     }
     return ok({
-      email: 'elena.vance@acme.com',
-      organizationName: 'Acme Corporation',
+      email: 'priya.nair@nexora.example',
+      organizationName: 'Nexora Technologies',
       role: 'PROJECT_MANAGER',
-      employeeId: 'ACM-EMP-0005',
+      employeeId: 'NEX-EMP-0006',
       valid: true,
     });
   }
@@ -433,8 +496,8 @@ export async function handleMockRequest(config: any): Promise<any> {
     const body = parseBody(config);
     return ok({
       message: 'Account activated successfully.',
-      username: body.username || 'elena.vance',
-      organizationName: 'Acme Corporation',
+      username: body.username || 'priya.nair',
+      organizationName: 'Nexora Technologies',
     });
   }
 
@@ -451,7 +514,7 @@ export async function handleMockRequest(config: any): Promise<any> {
     }
     return ok({
       username: 'manager',
-      email: 'alex.mercer@acme.com',
+      email: 'alex.mercer@nexora.example',
       valid: true,
     });
   }
@@ -519,9 +582,9 @@ export async function handleMockRequest(config: any): Promise<any> {
         userId: profile.userId,
         username: profile.username,
         employeeName: profile.fullName || profile.username,
-        employeeId: profile.employeeId || 'ACM-EMP-0001',
+        employeeId: profile.employeeId || 'NEX-EMP-0001',
         organizationId: profile.organizationId || 1,
-        organizationName: profile.organizationName || 'Acme Corporation',
+        organizationName: profile.organizationName || 'Nexora Technologies',
         proposedFullName: body.proposedFullName ?? profile.fullName,
         proposedPhone: body.proposedPhone ?? profile.phone,
         proposedJobTitle: body.proposedJobTitle ?? profile.jobTitle,
@@ -667,10 +730,10 @@ export async function handleMockRequest(config: any): Promise<any> {
       userId: Date.now(),
       username: body.username || (body.email || 'member').split('@')[0],
       fullName: body.fullName || '',
-      email: body.email || 'new.member@acme.com',
+      email: body.email || 'new.member@nexora.example',
       role: body.role || 'WORKER',
       status: 'PENDING',
-      employeeId: body.employeeId || `ACM-EMP-00${members.length + 1}`,
+      employeeId: body.employeeId || `NEX-EMP-000${members.length + 1}`,
       invitationStatus: 'PENDING',
       invitationExpiresAt: addDays(new Date().toISOString().split('T')[0], 7) + 'T23:59:59Z',
       activationLink: `/activate?token=${token}`,
@@ -774,24 +837,24 @@ export async function handleMockRequest(config: any): Promise<any> {
       projectsRequiringAttention: [
         {
           id: 1,
-          name: 'ERP Modernization & CPM Scheduling Platform',
-          clientName: 'Acme Corp',
+          name: 'E-Commerce Platform',
+          clientName: 'Kite Retail Group',
           status: 'IN_PROGRESS',
-          progress: 68,
+          progress: 72,
           deadline: '2027-02-28',
-          expectedCompletionDate: '2027-01-05',
+          expectedCompletionDate: '2026-12-30',
           isDelayed: false,
           hasResourceConflict: true,
           atRisk: true,
-          riskReason: 'Temporal resource overlap on Task #3 (Resource Conflict Detection)',
-          conflictDetails: ['Bob Smith allocated across concurrent project tasks during Nov 19-28'],
+          riskReason: 'Temporal resource overlap on Task #3 (Payment Gateway & Conflict Detection API)',
+          conflictDetails: ['Arjun Patel allocated across concurrent project tasks during Nov 19-28'],
         },
         {
           id: 2,
-          name: 'Multi-Cloud Zero-Trust Infrastructure Migration',
-          clientName: 'Wayne Enterprises',
+          name: 'Enterprise Cloud Migration',
+          clientName: 'Meridian FinBank',
           status: 'IN_PROGRESS',
-          progress: 42,
+          progress: 62,
           deadline: '2027-01-31',
           expectedCompletionDate: '2027-02-04',
           isDelayed: true,
@@ -806,7 +869,7 @@ export async function handleMockRequest(config: any): Promise<any> {
         .map((t) => ({
           id: t.id,
           taskName: t.name,
-          projectName: t.projectName || 'ERP Modernization Platform',
+          projectName: t.projectName || 'E-Commerce Platform',
           deadline: t.deadline || t.plannedFinishDate,
           plannedFinishDate: t.plannedFinishDate,
           priority: t.priority,
@@ -829,7 +892,7 @@ export async function handleMockRequest(config: any): Promise<any> {
         {
           id: 1,
           action: 'SCHEDULE_RECALCULATED',
-          projectName: 'ERP Modernization & CPM Scheduling Platform',
+          projectName: 'E-Commerce Platform',
           performedBy: 'Alex Mercer',
           details: 'Deterministic CPM pass verified; 1 resource overlap flagged for optimization.',
           timestamp: '2026-11-24T06:15:00Z',
@@ -837,15 +900,15 @@ export async function handleMockRequest(config: any): Promise<any> {
         {
           id: 2,
           action: 'RECOMMENDATION_PROPOSED',
-          projectName: 'ERP Modernization & CPM Scheduling Platform',
+          projectName: 'E-Commerce Platform',
           performedBy: 'Bounded Optimizer Engine',
-          details: 'Generated 2 candidate schedules eliminating Bob Smith double-booking.',
+          details: 'Generated 2 candidate schedules eliminating Arjun Patel double-booking.',
           timestamp: '2026-11-24T05:40:00Z',
         },
         {
           id: 3,
           action: 'PURCHASE_ORDER_APPROVED',
-          projectName: 'Multi-Cloud Zero-Trust Infrastructure Migration',
+          projectName: 'Enterprise Cloud Migration',
           performedBy: 'Rishi Anand',
           details: 'PO-2026-101 approved for CloudScale Infrastructure ($54,500).',
           timestamp: '2026-11-23T18:20:00Z',
@@ -867,7 +930,7 @@ export async function handleMockRequest(config: any): Promise<any> {
         name: body.name || 'Untitled Project',
         description: body.description || '',
         clientId: Number(body.clientId) || 1,
-        clientName: matchedClient?.name || 'Acme Corp',
+        clientName: matchedClient?.name || 'Kite Retail Group',
         managerId: Number(body.managerId) || 2,
         managerName: 'Alex Mercer (Project Manager)',
         startDate: body.startDate || new Date().toISOString().split('T')[0],
@@ -991,9 +1054,9 @@ export async function handleMockRequest(config: any): Promise<any> {
       id === 1 || id === 2
         ? [
             {
-              resource: 'Bob Smith',
-              conflictingTask1: 'Resource Conflict Detection Engine',
-              conflictingTask2: 'HSM Cluster Provisioning',
+              resource: 'Arjun Patel',
+              conflictingTask1: 'Payment Gateway & Conflict Detection API',
+              conflictingTask2: 'Hardware Security Module (HSM) Cluster Provisioning',
               overlapStart: '2026-11-19',
               overlapEnd: '2026-11-28',
             },
@@ -1254,7 +1317,7 @@ export async function handleMockRequest(config: any): Promise<any> {
       const newTask: MockTask = {
         id: Date.now(),
         projectId: matchedProj?.id || 1,
-        projectName: matchedProj?.name || 'ERP Modernization & CPM Scheduling Platform',
+        projectName: matchedProj?.name || 'E-Commerce Platform',
         name: body.name || 'New Task',
         description: body.description || '',
         estimatedDuration: Number(body.estimatedDuration) || 5,
@@ -1452,7 +1515,7 @@ export async function handleMockRequest(config: any): Promise<any> {
       const newWorker: MockWorker = {
         id: Date.now(),
         name: body.name || 'New Engineer',
-        email: body.email || 'engineer@acme.com',
+        email: body.email || 'engineer@nexora.example',
         skills: body.skills || 'Software Engineering',
         experience: Number(body.experience) || 2,
         dailyCapacity: Number(body.dailyCapacity) || 8,
@@ -1865,16 +1928,16 @@ export async function handleMockRequest(config: any): Promise<any> {
       attentionRequiredProjects: [
         {
           projectId: 2,
-          projectName: 'Multi-Cloud Zero-Trust Infrastructure Migration',
-          clientName: 'Wayne Enterprises',
+          projectName: 'Enterprise Cloud Migration',
+          clientName: 'Meridian FinBank',
           deadline: '2027-01-31',
           varianceDays: 4,
           reasons: ['CRITICAL_PATH_DELAY', 'VENDOR_DELIVERY_SLIP'],
         },
         {
           projectId: 1,
-          projectName: 'ERP Modernization & CPM Scheduling Platform',
-          clientName: 'Acme Corp',
+          projectName: 'E-Commerce Platform',
+          clientName: 'Kite Retail Group',
           deadline: '2027-02-28',
           varianceDays: 0,
           reasons: ['RESOURCE_CONFLICT'],
@@ -1928,10 +1991,10 @@ export async function handleMockRequest(config: any): Promise<any> {
         SCOPE_CLARIFICATION: 1,
       },
       workerReliability: [
-        { workerName: 'Alice Chen', totalTasks: 6, delayedTasks: 0, onTimeRatePercent: 100 },
-        { workerName: 'Bob Smith', totalTasks: 5, delayedTasks: 2, onTimeRatePercent: 60 },
-        { workerName: 'Charlie Davis', totalTasks: 4, delayedTasks: 0, onTimeRatePercent: 100 },
-        { workerName: 'Dana White', totalTasks: 3, delayedTasks: 1, onTimeRatePercent: 66.7 },
+        { workerName: 'Maya Sharma', totalTasks: 6, delayedTasks: 0, onTimeRatePercent: 100 },
+        { workerName: 'Arjun Patel', totalTasks: 5, delayedTasks: 2, onTimeRatePercent: 60 },
+        { workerName: 'Elena Rostova', totalTasks: 4, delayedTasks: 0, onTimeRatePercent: 100 },
+        { workerName: 'David Kim', totalTasks: 3, delayedTasks: 1, onTimeRatePercent: 66.7 },
       ],
     });
   }
@@ -2278,7 +2341,7 @@ export async function handleMockRequest(config: any): Promise<any> {
         description: body.description || '',
         deliverableType: body.deliverableType || 'TECHNICAL_DOCUMENTATION',
         responsibleUserId: respUser?.id || 3,
-        responsibleUsername: respUser?.username || 'Alice Chen',
+        responsibleUsername: respUser?.username || 'Maya Sharma',
         assignedReviewerId: revUser?.id || 2,
         assignedReviewerUsername: revUser?.username || 'Alex Mercer',
         requiredSubmissionDate: body.requiredSubmissionDate || '2026-12-15',
@@ -2528,7 +2591,7 @@ export async function handleMockRequest(config: any): Promise<any> {
         cals[idx] = {
           ...cals[idx],
           status: 'CONNECTED',
-          accountEmail: body.accountEmail || 'rishi.anand@acme.com',
+          accountEmail: body.accountEmail || 'rishi.anand@nexora.example',
           calendarId: body.calendarId || 'primary',
           lastSyncAt: new Date().toISOString(),
           mappedEventCount: cals[idx].mappedEventCount || 12,
@@ -2756,13 +2819,13 @@ export async function handleMockRequest(config: any): Promise<any> {
     };
 
     const lower = prompt.toLowerCase();
-    let reply = '';
+    let reply: string;
     if (lower.includes('critical') || lower.includes('bottleneck')) {
       reply = `For **${cpm.projectName}**, the deterministic critical path spans **${cpm.minimumDurationWorkingDays} working days** (${cpm.criticalTaskNames.join(' -> ')}). Any slippage on these tasks delays the projected completion of **${cpm.earliestProjectedCompletion}**.`;
     } else if (lower.includes('delay') || lower.includes('risk') || lower.includes('slip')) {
       reply = `Current schedule forecast is **${delay.forecastCompletionDate}** vs client deadline **${delay.clientDeadline}** (${delay.deadlineStatus}). Primary risk drivers: ${delay.primaryDelayReasons.join('; ')}.`;
     } else if (lower.includes('conflict') || lower.includes('worker') || lower.includes('recommend')) {
-      reply = `Active conflict check flagged **Bob Smith** overlapping across concurrent tasks. Candidate Plan #1 recommends reassigning **Task #3** to **Charlie Davis**, freeing capacity and saving **2 working days**.`;
+      reply = `Active conflict check flagged **Arjun Patel** overlapping across concurrent tasks. Candidate Plan #1 recommends reassigning **Task #3** to **Elena Rostova**, freeing capacity and saving **2 working days**.`;
     } else {
       reply = `Grounded summary for **${cpm.projectName}**: Critical path contains **${cpm.criticalTaskIds.length}** zero-float tasks, baseline forecast is **${delay.forecastCompletionDate}**, and deadline status is **${delay.deadlineStatus}**. You can also run a What-If Scenario simulation above to test task delays.`;
     }
@@ -2811,7 +2874,7 @@ export async function handleMockRequest(config: any): Promise<any> {
       aiExplanation: `Injecting a hypothetical ${delayDays}-day ${String(body.delayReason || 'slippage').toLowerCase()} into **${proj?.name || 'this project'}** shifts the projected completion from ${originalForecast} to ${simulatedForecast} (+${workingDaysDifference} working days net CPM ripple after consuming non-critical float).`,
       recommendedNextStep:
         simStatus === 'MISSED'
-          ? 'Run Heuristic Bounded Optimization (Schedule -> Optimization) to test parallelizing downstream tasks or reassigning Bob Smith.'
+          ? 'Run Heuristic Bounded Optimization (Schedule -> Optimization) to test parallelizing downstream tasks or reassigning Arjun Patel.'
           : 'Monitor remaining float on Task #3 and apply peer handoff optimization if slippage exceeds 3 days.',
       affectedTasks: tasks.slice(0, 3).map((t) => ({
         taskId: t.id,

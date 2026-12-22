@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { api } from '../services/api';
+import { api, isDemoModeActive } from '../services/api';
 import { 
   Building2, 
   Sparkles, 
@@ -26,54 +26,54 @@ export function Login() {
   const { login } = useAuth();
   const navigate = useNavigate();
 
-  // Enable demo credentials quick-fill for seamless testing
-  const isDemoMode = true;
+  // Enable demo credentials quick-fill strictly in GitHub Pages demo or local dev environments
+  const isDemoMode = isDemoModeActive || import.meta.env.DEV;
 
   const DEV_DEMO_ACCOUNTS = isDemoMode ? [
     { 
-      id: 'ACM-EMP-0001', 
+      id: isDemoModeActive ? 'NEX-EMP-0001' : 'ACM-EMP-0001', 
       username: 'admin', 
-      org: 'ACM', 
+      org: isDemoModeActive ? 'NEX' : 'ACM', 
       roleName: 'Organization Owner / Admin', 
       badge: 'Owner / Admin',
       badgeColor: 'bg-purple-100 text-purple-700 border-purple-200', 
-      desc: 'Acme Admin (Full Access)' 
+      desc: isDemoModeActive ? 'Nexora Admin (Full Access)' : 'Workspace Admin (Full Access)' 
     },
     { 
-      id: 'ACM-EMP-0002', 
+      id: isDemoModeActive ? 'NEX-EMP-0002' : 'ACM-EMP-0002', 
       username: 'manager', 
-      org: 'ACM', 
+      org: isDemoModeActive ? 'NEX' : 'ACM', 
       roleName: 'Project Manager', 
       badge: 'Project Manager',
       badgeColor: 'bg-blue-100 text-blue-700 border-blue-200', 
-      desc: 'Acme Project Manager' 
+      desc: isDemoModeActive ? 'Nexora Project Manager' : 'Project Manager' 
     },
     { 
-      id: 'ACM-EMP-0003', 
+      id: isDemoModeActive ? 'NEX-EMP-0003' : 'ACM-EMP-0003', 
       username: 'worker', 
-      org: 'ACM', 
-      roleName: 'Worker / Employee', 
+      org: isDemoModeActive ? 'NEX' : 'ACM', 
+      roleName: 'Team Member / Worker', 
       badge: 'Worker',
       badgeColor: 'bg-emerald-100 text-emerald-700 border-emerald-200', 
-      desc: 'Acme Worker (Tasks & CPM)' 
+      desc: 'Team Member (Tasks & CPM)' 
     },
     { 
-      id: 'ACM-EMP-0004', 
+      id: isDemoModeActive ? 'NEX-EMP-0004' : 'ACM-EMP-0004', 
       username: 'client', 
-      org: 'ACM', 
+      org: isDemoModeActive ? 'NEX' : 'ACM', 
       roleName: 'Client Stakeholder', 
       badge: 'Client',
       badgeColor: 'bg-amber-100 text-amber-700 border-amber-200', 
-      desc: 'Acme Client (Reviews & Approvals)' 
+      desc: isDemoModeActive ? 'Kite Retail Client (Reviews)' : 'Client Reviewer' 
     },
     { 
-      id: 'ACM-EMP-0005', 
+      id: isDemoModeActive ? 'NEX-EMP-0005' : 'ACM-EMP-0005', 
       username: 'vendor', 
-      org: 'ACM', 
+      org: isDemoModeActive ? 'NEX' : 'ACM', 
       roleName: 'Vendor Partner', 
       badge: 'Vendor',
       badgeColor: 'bg-orange-100 text-orange-700 border-orange-200', 
-      desc: 'Acme External Vendor Partner' 
+      desc: isDemoModeActive ? 'CloudScale Vendor Partner' : 'External Vendor Partner' 
     },
     { 
       id: 'STK-EMP-0001', 
@@ -189,6 +189,8 @@ export function Login() {
         setError('Network Error: Unable to connect to the authentication server. Please check your network connection.');
       } else if (err.response.status === 429) {
         setError(err.response.data?.message || 'Authentication Locked: Too many failed login attempts. Please try again in 15 minutes.');
+      } else if (err.response.status === 403 && !err.response.data?.message) {
+        setError('Request blocked by server origin/security policy (403 Forbidden).');
       } else {
         setError(err.response?.data?.message || 'Authentication Failed: Invalid credentials or account is suspended.');
       }
@@ -393,7 +395,7 @@ export function Login() {
                   name="workspaceCode"
                   type="text"
                   autoComplete="organization"
-                  placeholder="e.g. ACM or STK"
+                  placeholder={isDemoModeActive ? 'e.g. NEX or STK' : 'e.g. ACM or STK'}
                   value={orgCode}
                   onChange={(e) => setOrgCode(e.target.value.toUpperCase())}
                   className="w-full pl-9 pr-3 py-2 border border-gray-300 rounded-lg text-sm font-mono text-gray-900 uppercase focus:outline-none focus:ring-2 focus:ring-blue-500 transition"
@@ -420,7 +422,7 @@ export function Login() {
                   type="text"
                   required
                   autoComplete="username"
-                  placeholder="e.g. ACM-EMP-0001, admin, or admin@example.com"
+                  placeholder={isDemoModeActive ? 'e.g. NEX-EMP-0001, admin, or admin@nexora.example' : 'e.g. ACM-EMP-0001, admin, or admin@example.com'}
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
                   className="w-full pl-9 pr-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 transition"

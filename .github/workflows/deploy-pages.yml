@@ -37,6 +37,8 @@ jobs:
           npm ci
 
       - name: Build Frontend for GitHub Pages
+        env:
+          VITE_DEMO_MODE: 'true'
         run: |
           cd frontend
           npm run build

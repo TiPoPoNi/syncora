@@ -15,6 +15,8 @@ export interface User {
   username: string;
   role: string;
   token: string;
+  refreshToken?: string;
+  tokenType?: string;
   email?: string;
   userRole?: string;
   organizationId?: number;
