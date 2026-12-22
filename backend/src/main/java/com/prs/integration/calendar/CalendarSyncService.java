@@ -10,6 +10,7 @@ import com.prs.repository.*;
 import com.prs.tenant.TenantAccessDeniedException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,6 +33,9 @@ public class CalendarSyncService {
 
     private final GoogleCalendarSyncProvider googleProvider;
     private final OutlookCalendarSyncProvider outlookProvider;
+
+    @Value("${app.auth.dev-mode:true}")
+    private boolean devMode = true;
 
     public CalendarSyncProvider getProviderImplementation(CalendarProvider provider) {
         if (provider == CalendarProvider.GOOGLE_CALENDAR) {
@@ -112,7 +116,10 @@ public class CalendarSyncService {
             if (tokens.getAccountEmail() != null) accountEmail = tokens.getAccountEmail();
             if (tokens.getCalendarId() != null) calendarId = tokens.getCalendarId();
         } else {
-            // Manual test / direct token connection
+            if (!devMode) {
+                throw new IllegalStateException("OAuth authorizationCode is required to connect external calendars when dev-mode is disabled.");
+            }
+            // Development/test direct token connection
             accessToken = "mock_token_" + UUID.randomUUID().toString();
             expiresAt = LocalDateTime.now().plusDays(30);
         }
@@ -155,6 +162,10 @@ public class CalendarSyncService {
 
         if (integrationOpt.isPresent()) {
             ExternalCalendarIntegration integration = integrationOpt.get();
+            CalendarSyncProvider impl = getProviderImplementation(provider);
+            if (integration.getAccessToken() != null) {
+                impl.revokeToken(integration.getAccessToken());
+            }
             integration.setStatus(CalendarSyncStatus.DISCONNECTED);
             integration.setAccessToken(null);
             integration.setRefreshToken(null);
@@ -181,6 +192,7 @@ public class CalendarSyncService {
         }
 
         CalendarSyncProvider impl = getProviderImplementation(provider);
+        ensureValidAccessToken(integration, impl);
 
         List<CalendarEventDto> eventsToSync = collectProjectEvents(project);
         int total = eventsToSync.size();
@@ -324,5 +336,23 @@ public class CalendarSyncService {
         }
 
         return list;
+    }
+
+    private void ensureValidAccessToken(ExternalCalendarIntegration integration, CalendarSyncProvider impl) {
+        LocalDateTime expiresAt = integration.getTokenExpiresAt();
+        if (expiresAt != null && expiresAt.isBefore(LocalDateTime.now().plusMinutes(5))
+                && integration.getRefreshToken() != null && !integration.getRefreshToken().isBlank()) {
+            OAuthTokenResponse refreshed = impl.refreshAccessToken(integration.getRefreshToken());
+            if (refreshed != null && refreshed.getAccessToken() != null) {
+                integration.setAccessToken(refreshed.getAccessToken());
+                if (refreshed.getRefreshToken() != null) {
+                    integration.setRefreshToken(refreshed.getRefreshToken());
+                }
+                if (refreshed.getExpiresAt() != null) {
+                    integration.setTokenExpiresAt(refreshed.getExpiresAt());
+                }
+                integrationRepository.save(integration);
+            }
+        }
     }
 }

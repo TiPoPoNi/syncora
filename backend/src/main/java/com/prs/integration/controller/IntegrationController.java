@@ -16,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
@@ -70,12 +71,14 @@ public class IntegrationController {
     // =========================================================================
 
     @GetMapping("/api/integrations/calendars")
+    @PreAuthorize("@apiScope.has('integrations:read', 'projects:read')")
     public ResponseEntity<List<CalendarIntegrationStatusResponse>> getCalendarStatuses(Authentication authentication) {
         Long orgId = resolveTenantId(authentication);
         return ResponseEntity.ok(calendarSyncService.getProviderStatuses(orgId));
     }
 
     @GetMapping("/api/integrations/calendars/{provider}/status")
+    @PreAuthorize("@apiScope.has('integrations:read', 'projects:read')")
     public ResponseEntity<CalendarIntegrationStatusResponse> getCalendarStatus(
             @PathVariable CalendarProvider provider,
             Authentication authentication) {
@@ -89,6 +92,7 @@ public class IntegrationController {
     }
 
     @PostMapping("/api/integrations/calendars/{provider}/connect")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER')")
     public ResponseEntity<CalendarIntegrationStatusResponse> connectCalendar(
             @PathVariable CalendarProvider provider,
             @RequestBody(required = false) ConnectCalendarRequest req,
@@ -99,6 +103,7 @@ public class IntegrationController {
     }
 
     @PostMapping("/api/integrations/calendars/{provider}/disconnect")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER')")
     public ResponseEntity<Map<String, String>> disconnectCalendar(
             @PathVariable CalendarProvider provider,
             Authentication authentication) {
@@ -124,6 +129,7 @@ public class IntegrationController {
     }
 
     @PostMapping("/api/projects/{projectId}/calendar/sync")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER')")
     public ResponseEntity<CalendarSyncResult> syncProjectCalendar(
             @PathVariable Long projectId,
             @RequestParam(defaultValue = "GOOGLE_CALENDAR") CalendarProvider provider,
@@ -137,12 +143,14 @@ public class IntegrationController {
     // =========================================================================
 
     @GetMapping("/api/integrations/webhooks")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER')")
     public ResponseEntity<List<WebhookSubscriptionResponse>> getWebhooks(Authentication authentication) {
         Long orgId = resolveTenantId(authentication);
         return ResponseEntity.ok(webhookService.getSubscriptions(orgId));
     }
 
     @PostMapping("/api/integrations/webhooks")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER')")
     public ResponseEntity<WebhookSubscriptionResponse> createWebhook(
             @Valid @RequestBody WebhookSubscriptionRequest req,
             Authentication authentication) {
@@ -151,6 +159,7 @@ public class IntegrationController {
     }
 
     @PutMapping("/api/integrations/webhooks/{webhookId}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER')")
     public ResponseEntity<WebhookSubscriptionResponse> updateWebhook(
             @PathVariable Long webhookId,
             @RequestBody WebhookSubscriptionRequest req,
@@ -160,6 +169,7 @@ public class IntegrationController {
     }
 
     @DeleteMapping("/api/integrations/webhooks/{webhookId}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER')")
     public ResponseEntity<Map<String, String>> deleteWebhook(
             @PathVariable Long webhookId,
             Authentication authentication) {
@@ -169,6 +179,7 @@ public class IntegrationController {
     }
 
     @GetMapping("/api/integrations/webhooks/{webhookId}/deliveries")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER')")
     public ResponseEntity<List<WebhookDeliveryResponse>> getWebhookDeliveries(
             @PathVariable Long webhookId,
             Authentication authentication) {
@@ -177,6 +188,7 @@ public class IntegrationController {
     }
 
     @PostMapping("/api/integrations/webhooks/{webhookId}/deliveries/{deliveryId}/retry")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER')")
     public ResponseEntity<WebhookDeliveryResponse> retryDelivery(
             @PathVariable Long webhookId,
             @PathVariable Long deliveryId,
@@ -186,6 +198,7 @@ public class IntegrationController {
     }
 
     @PostMapping("/api/integrations/webhooks/{webhookId}/test")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER')")
     public ResponseEntity<WebhookDeliveryResponse> testPingWebhook(
             @PathVariable Long webhookId,
             Authentication authentication) {
@@ -194,6 +207,7 @@ public class IntegrationController {
     }
 
     @PostMapping("/api/integrations/webhooks/{webhookId}/rotate-secret")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER')")
     public ResponseEntity<WebhookSubscriptionResponse> rotateWebhookSecret(
             @PathVariable Long webhookId,
             Authentication authentication) {
@@ -206,12 +220,14 @@ public class IntegrationController {
     // =========================================================================
 
     @GetMapping("/api/integrations/api-keys")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER')")
     public ResponseEntity<List<ApiKeyResponse>> getApiKeys(Authentication authentication) {
         Long orgId = resolveTenantId(authentication);
         return ResponseEntity.ok(apiKeyService.getApiKeys(orgId));
     }
 
     @PostMapping("/api/integrations/api-keys")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER')")
     public ResponseEntity<ApiKeyResponse> createApiKey(
             @Valid @RequestBody CreateApiKeyRequest req,
             Authentication authentication) {
@@ -221,6 +237,7 @@ public class IntegrationController {
     }
 
     @DeleteMapping("/api/integrations/api-keys/{keyId}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER')")
     public ResponseEntity<Map<String, String>> revokeApiKey(
             @PathVariable Long keyId,
             Authentication authentication) {

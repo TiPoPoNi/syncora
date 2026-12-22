@@ -114,6 +114,46 @@ public class OutlookCalendarSyncProvider implements CalendarSyncProvider {
     }
 
     @Override
+    public OAuthTokenResponse refreshAccessToken(String refreshToken) {
+        if (refreshToken == null || refreshToken.isBlank()) {
+            return null;
+        }
+        if (refreshToken.startsWith("mock_") || refreshToken.startsWith("test_")) {
+            return OAuthTokenResponse.builder()
+                    .accessToken("mock_ms_refreshed_" + UUID.randomUUID())
+                    .refreshToken(refreshToken)
+                    .expiresAt(LocalDateTime.now().plusDays(30))
+                    .calendarId("primary")
+                    .build();
+        }
+        if (!isConfigured()) {
+            throw new IllegalStateException("Outlook Calendar OAuth client credentials missing for token refresh.");
+        }
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
+        MultiValueMap<String, String> params = new LinkedMultiValueMap<>();
+        params.add("client_id", clientId);
+        params.add("client_secret", clientSecret);
+        params.add("refresh_token", refreshToken);
+        params.add("grant_type", "refresh_token");
+
+        ResponseEntity<Map> response = restTemplate.postForEntity(
+                "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+                new HttpEntity<>(params, headers), Map.class);
+        if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
+            Map body = response.getBody();
+            Integer expiresIn = body.get("expires_in") instanceof Number n ? n.intValue() : 3600;
+            return OAuthTokenResponse.builder()
+                    .accessToken((String) body.get("access_token"))
+                    .refreshToken(body.get("refresh_token") != null ? (String) body.get("refresh_token") : refreshToken)
+                    .expiresAt(LocalDateTime.now().plusSeconds(expiresIn))
+                    .calendarId("primary")
+                    .build();
+        }
+        throw new IllegalStateException("Failed to refresh Outlook OAuth token.");
+    }
+
+    @Override
     public String createEvent(String accessToken, String calendarId, CalendarEventDto event) {
         if (accessToken == null || accessToken.isBlank()) {
             throw new IllegalArgumentException("Access token required to create Outlook event.");
@@ -205,6 +245,6 @@ public class OutlookCalendarSyncProvider implements CalendarSyncProvider {
     }
 
     private String urlEncode(String value) {
-        return URLEncoder.encode(value, StandardCharsets.UTF_8);
+        return value == null ? "" : URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 }

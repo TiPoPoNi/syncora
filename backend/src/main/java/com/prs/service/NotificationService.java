@@ -4,8 +4,8 @@ import com.prs.dto.NotificationDto;
 import com.prs.dto.NotificationPreferencesDto;
 import com.prs.entity.*;
 import com.prs.repository.NotificationOutboxRepository;
-import com.prs.repository.NotificationPreferenceRepository;
 import com.prs.repository.NotificationRepository;
+import com.prs.repository.UserPreferenceRepository;
 import com.prs.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -22,7 +22,7 @@ import java.util.stream.Collectors;
 public class NotificationService {
 
     private final NotificationRepository notificationRepository;
-    private final NotificationPreferenceRepository preferenceRepository;
+    private final UserPreferenceRepository userPreferenceRepository;
     private final NotificationOutboxRepository outboxRepository;
     private final UserRepository userRepository;
     private final EmailService emailService;
@@ -34,9 +34,9 @@ public class NotificationService {
             return null;
         }
 
-        NotificationPreference pref = getOrCreatePreferences(recipient);
+        UserPreference pref = getOrCreateUserPreference(recipient);
 
-        // 1. Verify category permission
+        // 1. Verify category permission using single authoritative preference model
         if (!isEventCategoryEnabled(pref, eventType)) {
             log.debug("Notification suppressed by user preference for user '{}', event: {}", recipient.getUsername(), eventType);
             return null;
@@ -45,7 +45,7 @@ public class NotificationService {
         Notification savedNotification = null;
 
         // 2. In-App Notification Delivery
-        if (Boolean.TRUE.equals(pref.getInAppEnabled())) {
+        if (Boolean.TRUE.equals(pref.getInAppNotifications())) {
             Notification notification = new Notification();
             notification.setUser(recipient);
             notification.setEventType(eventType);
@@ -54,13 +54,13 @@ public class NotificationService {
             notification.setRelatedProjectId(projectId);
             notification.setRelatedTaskId(taskId);
             notification.setIsRead(false);
-            notification.setDeliveryChannel(Boolean.TRUE.equals(pref.getEmailEnabled()) ? NotificationDeliveryChannel.BOTH : NotificationDeliveryChannel.IN_APP);
+            notification.setDeliveryChannel(Boolean.TRUE.equals(pref.getEmailNotifications()) ? NotificationDeliveryChannel.BOTH : NotificationDeliveryChannel.IN_APP);
             notification.setDeliveryStatus(NotificationDeliveryStatus.SENT);
             savedNotification = notificationRepository.save(notification);
         }
 
         // 3. Email Delivery & Outbox
-        if (Boolean.TRUE.equals(pref.getEmailEnabled()) && recipient.getEmail() != null && !recipient.getEmail().isBlank()) {
+        if (Boolean.TRUE.equals(pref.getEmailNotifications()) && recipient.getEmail() != null && !recipient.getEmail().isBlank()) {
             NotificationOutbox outbox = new NotificationOutbox();
             outbox.setNotification(savedNotification);
             outbox.setRecipientEmail(recipient.getEmail());
@@ -83,12 +83,12 @@ public class NotificationService {
         return savedNotification;
     }
 
-    private boolean isEventCategoryEnabled(NotificationPreference pref, NotificationEventType eventType) {
+    private boolean isEventCategoryEnabled(UserPreference pref, NotificationEventType eventType) {
         return switch (eventType) {
-            case TASK_ASSIGNMENT, TASK_REASSIGNMENT -> Boolean.TRUE.equals(pref.getTaskAssignmentsEnabled());
-            case TASK_DEADLINE_APPROACHING, TASK_OVERDUE, PROJECT_DEADLINE_APPROACHING -> Boolean.TRUE.equals(pref.getDeadlineRemindersEnabled());
-            case VENDOR_DELAY, RESOURCE_CONFLICT -> Boolean.TRUE.equals(pref.getDelayAlertsEnabled());
-            case RECOMMENDATION_APPLIED -> Boolean.TRUE.equals(pref.getRecommendationAlertsEnabled());
+            case TASK_ASSIGNMENT, TASK_REASSIGNMENT -> Boolean.TRUE.equals(pref.getTaskAssignmentsNotify());
+            case TASK_DEADLINE_APPROACHING, TASK_OVERDUE, PROJECT_DEADLINE_APPROACHING -> Boolean.TRUE.equals(pref.getDeadlineRemindersNotify());
+            case VENDOR_DELAY, RESOURCE_CONFLICT -> Boolean.TRUE.equals(pref.getVendorDelayNotify());
+            case RECOMMENDATION_APPLIED -> Boolean.TRUE.equals(pref.getRecommendationAlertsNotify());
             case SCHEDULE_RECALCULATED, MILESTONE_COMPLETED, PROJECT_COMPLETED -> true;
             default -> true;
         };
@@ -133,23 +133,23 @@ public class NotificationService {
     @Transactional(readOnly = true)
     public NotificationPreferencesDto getPreferences(String username) {
         User user = getUserByUsername(username);
-        return NotificationPreferencesDto.fromEntity(getOrCreatePreferences(user));
+        return NotificationPreferencesDto.fromUserPreference(getOrCreateUserPreference(user));
     }
 
     @Transactional
     public NotificationPreferencesDto updatePreferences(String username, NotificationPreferencesDto dto) {
         User user = getUserByUsername(username);
-        NotificationPreference pref = getOrCreatePreferences(user);
+        UserPreference pref = getOrCreateUserPreference(user);
 
-        if (dto.getInAppEnabled() != null) pref.setInAppEnabled(dto.getInAppEnabled());
-        if (dto.getEmailEnabled() != null) pref.setEmailEnabled(dto.getEmailEnabled());
-        if (dto.getDeadlineRemindersEnabled() != null) pref.setDeadlineRemindersEnabled(dto.getDeadlineRemindersEnabled());
-        if (dto.getTaskAssignmentsEnabled() != null) pref.setTaskAssignmentsEnabled(dto.getTaskAssignmentsEnabled());
-        if (dto.getDelayAlertsEnabled() != null) pref.setDelayAlertsEnabled(dto.getDelayAlertsEnabled());
-        if (dto.getRecommendationAlertsEnabled() != null) pref.setRecommendationAlertsEnabled(dto.getRecommendationAlertsEnabled());
+        if (dto.getInAppEnabled() != null) pref.setInAppNotifications(dto.getInAppEnabled());
+        if (dto.getEmailEnabled() != null) pref.setEmailNotifications(dto.getEmailEnabled());
+        if (dto.getDeadlineRemindersEnabled() != null) pref.setDeadlineRemindersNotify(dto.getDeadlineRemindersEnabled());
+        if (dto.getTaskAssignmentsEnabled() != null) pref.setTaskAssignmentsNotify(dto.getTaskAssignmentsEnabled());
+        if (dto.getDelayAlertsEnabled() != null) pref.setVendorDelayNotify(dto.getDelayAlertsEnabled());
+        if (dto.getRecommendationAlertsEnabled() != null) pref.setRecommendationAlertsNotify(dto.getRecommendationAlertsEnabled());
 
-        NotificationPreference updated = preferenceRepository.save(pref);
-        return NotificationPreferencesDto.fromEntity(updated);
+        UserPreference updated = userPreferenceRepository.save(pref);
+        return NotificationPreferencesDto.fromUserPreference(updated);
     }
 
     @Transactional
@@ -173,17 +173,17 @@ public class NotificationService {
         return successCount;
     }
 
-    public NotificationPreference getOrCreatePreferences(User user) {
-        return preferenceRepository.findByUser(user).orElseGet(() -> {
-            NotificationPreference p = new NotificationPreference();
+    public UserPreference getOrCreateUserPreference(User user) {
+        return userPreferenceRepository.findByUser(user).orElseGet(() -> {
+            UserPreference p = new UserPreference();
             p.setUser(user);
-            p.setInAppEnabled(true);
-            p.setEmailEnabled(false);
-            p.setDeadlineRemindersEnabled(true);
-            p.setTaskAssignmentsEnabled(true);
-            p.setDelayAlertsEnabled(true);
-            p.setRecommendationAlertsEnabled(true);
-            return preferenceRepository.save(p);
+            p.setInAppNotifications(true);
+            p.setEmailNotifications(false);
+            p.setDeadlineRemindersNotify(true);
+            p.setTaskAssignmentsNotify(true);
+            p.setVendorDelayNotify(true);
+            p.setRecommendationAlertsNotify(true);
+            return userPreferenceRepository.save(p);
         });
     }
 
