@@ -13,6 +13,7 @@ public class ScheduleAlternativeDto {
     private String summary;
     private String proposedReassignments;
     private String proposedScheduleChanges;
+    private String proposedVendorSubstitutions;
     private LocalDate projectCompletionForecast;
     private String deadlineStatus;
     private Integer workingDaysSaved;

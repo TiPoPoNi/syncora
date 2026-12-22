@@ -27,6 +27,19 @@ public class CandidateEvaluator {
             List<TaskAssignment> allSystemAssignments,
             int initialConflictCount,
             LocalDate currentForecastCompletion) {
+        evaluate(candidate, project, originalTasks, dependencies, allSystemAssignments,
+                initialConflictCount, currentForecastCompletion, "BALANCED");
+    }
+
+    public void evaluate(
+            OptimizationCandidate candidate,
+            Project project,
+            List<Task> originalTasks,
+            List<TaskDependency> dependencies,
+            List<TaskAssignment> allSystemAssignments,
+            int initialConflictCount,
+            LocalDate currentForecastCompletion,
+            String selectedObjective) {
 
         // 1. Clone tasks for simulation
         Map<Long, Task> simTaskMap = new HashMap<>();
@@ -172,27 +185,57 @@ public class CandidateEvaluator {
                 + candidate.getProposedTaskStartDates().size();
         candidate.setDisruptionCount(disruption);
 
-        // 8. Compute 5-factor transparent objective score
-        // 40% Deadline score
+        // 8. Compute multi-objective score across normalized optimization goals
         double sDeadline = 100.0;
         if (deadline != null && newCompletion.isAfter(deadline)) {
             int overDays = workingDayCalculator.calculateWorkingDaysBetween(deadline, newCompletion);
             sDeadline = Math.max(0.0, 100.0 - (overDays * 15.0));
         }
 
-        // 25% Time improvement score
         double sTime = Math.min(100.0, Math.max(0.0, 70.0 + (daysSaved * 10.0)));
-
-        // 15% Conflicts score
         double sConflicts = remaining == 0 ? 100.0 : Math.max(0.0, 100.0 - (remaining * 35.0));
-
-        // 10% Disruption score
         double sDisruption = Math.max(0.0, 100.0 - (disruption * 15.0));
+        double sBalance = computeWorkloadBalanceScore(simGlobalAssignments);
+        // External vendor outsourcing carries a cost premium compared to internal staff allocation
+        int vendorSubstitutions = candidate.getProposedVendorSubstitutions().size();
+        double sCost = Math.max(30.0, 100.0 - (vendorSubstitutions * 30.0) - (disruption * 5.0));
 
-        // 10% Workload balance score
-        double sBalance = 85.0; // Base healthy workload balance
-
-        double totalScore = (0.40 * sDeadline) + (0.25 * sTime) + (0.15 * sConflicts) + (0.10 * sDisruption) + (0.10 * sBalance);
+        String objective = selectedObjective == null ? "BALANCED" : selectedObjective.trim().toUpperCase();
+        double totalScore = switch (objective) {
+            case "MINIMIZE_DEADLINE", "MINIMUM_DURATION", "MINIMUM_PROJECT_DURATION" ->
+                    (0.50 * sDeadline) + (0.30 * sTime) + (0.10 * sConflicts) + (0.05 * sDisruption) + (0.05 * sBalance);
+            case "MINIMIZE_DISRUPTION" ->
+                    (0.25 * sDeadline) + (0.15 * sTime) + (0.20 * sConflicts) + (0.30 * sDisruption) + (0.10 * sBalance);
+            case "BALANCE_WORKLOAD", "MINIMUM_OVERLOAD", "BALANCED_UTILIZATION" ->
+                    (0.20 * sDeadline) + (0.15 * sTime) + (0.25 * sConflicts) + (0.10 * sDisruption) + (0.30 * sBalance);
+            case "MINIMUM_COST", "MINIMIZE_COST" ->
+                    (0.20 * sDeadline) + (0.10 * sTime) + (0.20 * sConflicts) + (0.10 * sDisruption) + (0.40 * sCost);
+            default ->
+                    (0.35 * sDeadline) + (0.25 * sTime) + (0.15 * sConflicts) + (0.10 * sDisruption) + (0.10 * sBalance) + (0.05 * sCost);
+        };
         candidate.setObjectiveScore(Math.round(totalScore * 10.0) / 10.0);
+    }
+
+    private double computeWorkloadBalanceScore(List<TaskAssignment> assignments) {
+        if (assignments == null || assignments.isEmpty()) {
+            return 90.0;
+        }
+        Map<Long, Integer> loadPerWorker = new HashMap<>();
+        for (TaskAssignment a : assignments) {
+            if (a.getWorker() != null && a.getWorker().getId() != null) {
+                int pct = a.getAllocationPercentage() != null && a.getAllocationPercentage() > 0 ? a.getAllocationPercentage() : 100;
+                loadPerWorker.merge(a.getWorker().getId(), pct, Integer::sum);
+            }
+        }
+        if (loadPerWorker.size() <= 1) {
+            return 85.0;
+        }
+        double mean = loadPerWorker.values().stream().mapToInt(Integer::intValue).average().orElse(100.0);
+        double variance = loadPerWorker.values().stream()
+                .mapToDouble(v -> Math.pow(v - mean, 2))
+                .average()
+                .orElse(0.0);
+        double stdDev = Math.sqrt(variance);
+        return Math.max(40.0, Math.min(100.0, 100.0 - (stdDev * 0.25)));
     }
 }

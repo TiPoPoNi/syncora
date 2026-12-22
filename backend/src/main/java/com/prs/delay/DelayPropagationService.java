@@ -84,6 +84,17 @@ public class DelayPropagationService {
                 project.getStartDate() != null ? project.getStartDate() : LocalDate.now()
         );
 
+        Map<String, DependencyType> edgeTypes = new HashMap<>();
+        if (dependencies != null) {
+            for (TaskDependency dep : dependencies) {
+                if (dep.getPredecessorTask() != null && dep.getSuccessorTask() != null) {
+                    edgeTypes.put(
+                            dep.getPredecessorTask().getId() + "->" + dep.getSuccessorTask().getId(),
+                            dep.getDependencyType() != null ? dep.getDependencyType() : DependencyType.FINISH_TO_START);
+                }
+            }
+        }
+
         Map<Long, LocalDate> forecastStarts = new HashMap<>();
         Map<Long, LocalDate> forecastFinishes = new HashMap<>();
 
@@ -92,21 +103,37 @@ public class DelayPropagationService {
             long taskId = task.getId();
 
             if (task.getStatus() == TaskStatus.COMPLETED && task.getPlannedStartDate() != null && task.getPlannedFinishDate() != null) {
-                // Completed tasks retain their historical planned dates
                 forecastStarts.put(taskId, task.getPlannedStartDate());
                 forecastFinishes.put(taskId, task.getPlannedFinishDate());
                 continue;
             }
 
+            int baseDuration = (task.getEstimatedDuration() != null) ? Math.max(0, task.getEstimatedDuration()) : 1;
+            int additionalDelay = delayDaysPerTask.getOrDefault(taskId, 0);
+            int effectiveDuration = baseDuration + additionalDelay;
+
             LocalDate earliestStart = effectiveStart;
+            if (task.getStartDate() != null && task.getStartDate().isAfter(earliestStart)) {
+                earliestStart = task.getStartDate();
+            }
+
             for (TaskNode pred : node.getPredecessors()) {
                 long predId = pred.getTask().getId();
+                LocalDate predStart = forecastStarts.get(predId);
                 LocalDate predFinish = forecastFinishes.get(predId);
-                if (predFinish != null) {
-                    LocalDate nextDay = workingDayCalculator.getNextWorkingDay(predFinish);
-                    if (nextDay.isAfter(earliestStart)) {
-                        earliestStart = nextDay;
-                    }
+                if (predFinish == null) continue;
+
+                DependencyType type = edgeTypes.getOrDefault(predId + "->" + taskId, DependencyType.FINISH_TO_START);
+                LocalDate requiredStart = switch (type) {
+                    case FINISH_TO_START -> workingDayCalculator.getNextWorkingDay(predFinish);
+                    case START_TO_START -> predStart != null ? predStart : effectiveStart;
+                    case FINISH_TO_FINISH -> effectiveDuration <= 1 ? predFinish
+                            : workingDayCalculator.addWorkingDays(predFinish, -(effectiveDuration - 1));
+                    case START_TO_FINISH -> predStart == null ? effectiveStart
+                            : (effectiveDuration <= 1 ? predStart : workingDayCalculator.addWorkingDays(predStart, -(effectiveDuration - 1)));
+                };
+                if (requiredStart.isAfter(earliestStart)) {
+                    earliestStart = requiredStart;
                 }
             }
 
@@ -115,12 +142,6 @@ public class DelayPropagationService {
             }
 
             forecastStarts.put(taskId, earliestStart);
-
-            int baseDuration = (task.getEstimatedDuration() != null && task.getEstimatedDuration() > 0)
-                    ? task.getEstimatedDuration() : 1;
-            int additionalDelay = delayDaysPerTask.getOrDefault(taskId, 0);
-            int effectiveDuration = baseDuration + additionalDelay;
-
             LocalDate finish = workingDayCalculator.calculateFinishDate(earliestStart, effectiveDuration);
             forecastFinishes.put(taskId, finish);
         }
@@ -160,7 +181,7 @@ public class DelayPropagationService {
             copy.setId(t.getId());
             copy.setName(t.getName());
             copy.setStatus(t.getStatus());
-            int baseDur = (t.getEstimatedDuration() != null && t.getEstimatedDuration() > 0) ? t.getEstimatedDuration() : 1;
+            int baseDur = (t.getEstimatedDuration() != null) ? Math.max(0, t.getEstimatedDuration()) : 1;
             int extra = delayDaysPerTask.getOrDefault(t.getId(), 0);
             copy.setEstimatedDuration(baseDur + extra);
             virtualDelayedTasks.add(copy);

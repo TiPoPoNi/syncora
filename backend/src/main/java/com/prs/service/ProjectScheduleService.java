@@ -34,6 +34,7 @@ public class ProjectScheduleService {
     private final CriticalPathService criticalPathService;
     private final DelayPropagationService delayPropagationService;
     private final DelayReportingService delayReportingService;
+    private final com.prs.scheduler.SchedulingEngine schedulingEngine;
     private final WorkingDayCalculator workingDayCalculator;
 
     @Transactional
@@ -42,7 +43,7 @@ public class ProjectScheduleService {
                 .orElseThrow(() -> new IllegalArgumentException("Project not found"));
         
         List<Task> tasks = taskRepository.findByProjectId(projectId);
-        List<TaskDependency> dependencies = dependencyRepository.findBySuccessorTaskProjectId(projectId);
+        List<TaskDependency> dependencies = dependencyRepository.findByProjectIdWithTasks(projectId);
         
         // Propagate delays and recalculate schedule
         delayPropagationService.propagateAndPersistSchedule(project, tasks, dependencies);
@@ -59,9 +60,13 @@ public class ProjectScheduleService {
                 .orElseThrow(() -> new IllegalArgumentException("Project not found"));
         
         List<Task> tasks = taskRepository.findByProjectId(projectId);
-        List<TaskDependency> dependencies = dependencyRepository.findBySuccessorTaskProjectId(projectId);
+        List<TaskDependency> dependencies = dependencyRepository.findByProjectIdWithTasks(projectId);
         
-        List<TaskAssignment> allAssignments = assignmentRepository.findAll();
+        List<TaskAssignment> allAssignments = project.getOrganization() != null
+                ? assignmentRepository.findByOrganizationIdWithRelations(project.getOrganization().getId())
+                : assignmentRepository.findAllWithRelations();
+        Map<Long, List<TaskAssignment>> assignmentsByTaskId = allAssignments.stream()
+                .collect(Collectors.groupingBy(a -> a.getTask().getId()));
         List<ResourceConflict> conflicts = conflictDetector.detectConflicts(tasks, allAssignments);
         
         // Map to DTO
@@ -85,8 +90,8 @@ public class ProjectScheduleService {
             taskDto.setPlannedFinishDate(task.getPlannedFinishDate());
             taskDto.setStatus(task.getStatus());
             
-            // Map assignments
-            List<TaskAssignmentDto> taskAssignments = assignmentRepository.findByTaskId(task.getId()).stream()
+            // Map assignments (pre-fetched batch avoids N+1 queries)
+            List<TaskAssignmentDto> taskAssignments = assignmentsByTaskId.getOrDefault(task.getId(), List.of()).stream()
                     .map(a -> {
                         TaskAssignmentDto ta = new TaskAssignmentDto();
                         ta.setId(a.getId());
@@ -130,7 +135,7 @@ public class ProjectScheduleService {
         Project project = projectRepository.findById(projectId)
                 .orElseThrow(() -> new IllegalArgumentException("Project not found with id: " + projectId));
         List<Task> tasks = taskRepository.findByProjectId(projectId);
-        List<TaskDependency> dependencies = dependencyRepository.findBySuccessorTaskProjectId(projectId);
+        List<TaskDependency> dependencies = dependencyRepository.findByProjectIdWithTasks(projectId);
 
         CriticalPathResult result = criticalPathService.calculate(project.getStartDate(), tasks, dependencies);
 
@@ -154,25 +159,35 @@ public class ProjectScheduleService {
         Project project = projectRepository.findById(projectId)
                 .orElseThrow(() -> new IllegalArgumentException("Project not found with id: " + projectId));
         List<Task> tasks = taskRepository.findByProjectId(projectId);
-        List<TaskDependency> dependencies = dependencyRepository.findBySuccessorTaskProjectId(projectId);
+        List<TaskDependency> dependencies = dependencyRepository.findByProjectIdWithTasks(projectId);
 
         CriticalPathResult cpm = criticalPathService.calculate(project.getStartDate(), tasks, dependencies);
-        List<TaskAssignment> allAssignments = assignmentRepository.findAll();
-        List<ResourceConflict> conflicts = conflictDetector.detectConflicts(tasks, allAssignments);
+        List<TaskAssignment> allAssignments = project.getOrganization() != null
+                ? assignmentRepository.findByOrganizationIdWithRelations(project.getOrganization().getId())
+                : assignmentRepository.findAllWithRelations();
+        List<ResourceConflict> comprehensiveConflicts = conflictDetector.detectComprehensiveConflicts(tasks, allAssignments, dependencies);
 
-        // Filter conflicts
-        List<ResourceConflict> projectConflicts = conflicts.stream()
+        // Filter conflicts to those involving project tasks
+        List<ResourceConflict> projectConflicts = comprehensiveConflicts.stream()
                 .filter(c -> tasks.stream().anyMatch(t -> t.getName().equals(c.getConflictingTask1()) || t.getName().equals(c.getConflictingTask2())))
                 .collect(Collectors.toList());
 
         List<String> warnings = new ArrayList<>();
         if (!projectConflicts.isEmpty()) {
-            warnings.add("Resource conflicts detected: " + projectConflicts.size() + " worker allocation overlap(s).");
+            warnings.add("Schedule/resource conflicts detected: " + projectConflicts.size() + " conflict(s) flagged.");
         }
 
         LocalDate completion = project.getExpectedCompletionDate() != null
                 ? project.getExpectedCompletionDate()
                 : cpm.getEarliestProjectedCompletion();
+
+        List<String> infeasibilityReasons = new ArrayList<>(schedulingEngine.evaluateFeasibilityReasons(project, tasks));
+        long unavailableCount = projectConflicts.stream()
+                .filter(c -> "WORKER_UNAVAILABLE".equals(c.getConflictType()))
+                .count();
+        if (unavailableCount > 0) {
+            infeasibilityReasons.add(unavailableCount + " task assignment(s) reference an UNAVAILABLE worker.");
+        }
 
         int delayDays = 0;
         String deadlineStatus = "ON_TRACK";
@@ -204,6 +219,8 @@ public class ProjectScheduleService {
                 .criticalPath(cpm.getCriticalTaskNames())
                 .resourceConflicts(projectConflicts)
                 .schedulingWarnings(warnings)
+                .feasible(infeasibilityReasons.isEmpty())
+                .infeasibilityReasons(infeasibilityReasons)
                 .build();
     }
 
@@ -211,7 +228,11 @@ public class ProjectScheduleService {
         Project project = projectRepository.findById(projectId)
                 .orElseThrow(() -> new IllegalArgumentException("Project not found with id: " + projectId));
         List<Task> tasks = taskRepository.findByProjectId(projectId);
-        List<TaskDependency> dependencies = dependencyRepository.findBySuccessorTaskProjectId(projectId);
+        List<TaskDependency> dependencies = dependencyRepository.findByProjectIdWithTasks(projectId);
+        Map<Long, List<TaskAssignment>> ganttAssignmentsByTaskId = assignmentRepository
+                .findByTaskProjectIdWithRelations(projectId)
+                .stream()
+                .collect(Collectors.groupingBy(a -> a.getTask().getId()));
 
         CriticalPathResult cpm = criticalPathService.calculate(project.getStartDate(), tasks, dependencies);
         Map<Long, CpmTaskResult> cpmMap = cpm.getTaskResults().stream()
@@ -236,7 +257,7 @@ public class ProjectScheduleService {
                     .map(d -> d.getPredecessorTask().getId())
                     .collect(Collectors.toList());
 
-            List<String> assignees = assignmentRepository.findByTaskId(task.getId()).stream()
+            List<String> assignees = ganttAssignmentsByTaskId.getOrDefault(task.getId(), List.of()).stream()
                     .map(a -> a.getWorker() != null ? a.getWorker().getName() : (a.getVendor() != null ? a.getVendor().getName() : "Unassigned"))
                     .collect(Collectors.toList());
 
@@ -286,7 +307,7 @@ public class ProjectScheduleService {
         Project project = projectRepository.findById(projectId)
                 .orElseThrow(() -> new IllegalArgumentException("Project not found with id: " + projectId));
         List<Task> tasks = taskRepository.findByProjectId(projectId);
-        List<TaskDependency> dependencies = dependencyRepository.findBySuccessorTaskProjectId(projectId);
+        List<TaskDependency> dependencies = dependencyRepository.findByProjectIdWithTasks(projectId);
 
         return delayPropagationService.analyzeDelayImpact(project, tasks, dependencies);
     }

@@ -58,10 +58,15 @@ public class CandidateGenerator {
         }
         List<ResourceConflict> existingConflicts = conflictDetector.detectConflicts(allGlobalTasks, allSystemAssignments);
 
-        // Map workerId -> conflicted?
+        // Map conflicted workers by stable workerId (falling back to name only if ID unavailable)
+        Set<Long> conflictedWorkerIds = new HashSet<>();
         Set<String> conflictedWorkerNames = new HashSet<>();
         for (ResourceConflict c : existingConflicts) {
-            conflictedWorkerNames.add(c.getResource());
+            if (c.getWorkerId() != null) {
+                conflictedWorkerIds.add(c.getWorkerId());
+            } else if (c.getResource() != null) {
+                conflictedWorkerNames.add(c.getResource());
+            }
         }
 
         // --- Candidate 0: Current Schedule (Baseline / Status Quo) ---
@@ -86,7 +91,8 @@ public class CandidateGenerator {
             }
 
             Worker currentWorker = assignment.getWorker();
-            boolean isConflicted = conflictedWorkerNames.contains(currentWorker.getName());
+            boolean isConflicted = (currentWorker.getId() != null && conflictedWorkerIds.contains(currentWorker.getId()))
+                    || conflictedWorkerNames.contains(currentWorker.getName());
 
             // If this worker is conflicted or we want to explore qualified alternatives
             for (Worker candidateWorker : allWorkers) {

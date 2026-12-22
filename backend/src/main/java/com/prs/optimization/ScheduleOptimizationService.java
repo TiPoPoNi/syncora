@@ -1,7 +1,9 @@
 package com.prs.optimization;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import com.prs.cpm.CriticalPathResult;
 import com.prs.cpm.CriticalPathService;
 import com.prs.dto.*;
@@ -46,7 +48,9 @@ public class ScheduleOptimizationService {
     private final CandidateEvaluator candidateEvaluator;
     private final com.prs.service.NotificationService notificationService;
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = new ObjectMapper()
+            .findAndRegisterModules()
+            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
 
     @Transactional
     public OptimizationRunDto runOptimization(Long projectId, String username, String selectedObjective) {
@@ -107,12 +111,17 @@ public class ScheduleOptimizationService {
         for (OptimizationCandidate c : candidates) {
             var validation = candidateValidator.validate(c, tasks, dependencies, workerMap, vendorMap);
             if (!validation.isValid()) {
-                c.setConstraintStatus(validation.getMessage());
+                c.setConstraintStatus("VIOLATED");
+                if (c.getTradeOffs() == null || c.getTradeOffs().isBlank()) {
+                    c.setTradeOffs(validation.getMessage());
+                } else {
+                    c.setTradeOffs(validation.getMessage() + " | " + c.getTradeOffs());
+                }
                 c.setObjectiveScore(0.0);
                 invalidCandidates.add(c);
             } else {
                 c.setConstraintStatus("VALID");
-                candidateEvaluator.evaluate(c, project, tasks, dependencies, allSystemAssignments, initialConflictCount, currentForecastCompletion);
+                candidateEvaluator.evaluate(c, project, tasks, dependencies, allSystemAssignments, initialConflictCount, currentForecastCompletion, selectedObjective);
                 validCandidates.add(c);
             }
         }
@@ -169,9 +178,11 @@ public class ScheduleOptimizationService {
             try {
                 alt.setProposedReassignments(objectMapper.writeValueAsString(c.getProposedWorkerReassignments()));
                 alt.setProposedScheduleChanges(objectMapper.writeValueAsString(c.getProposedTaskStartDates()));
+                alt.setProposedVendorSubstitutions(objectMapper.writeValueAsString(c.getProposedVendorSubstitutions()));
             } catch (JsonProcessingException e) {
                 alt.setProposedReassignments("{}");
                 alt.setProposedScheduleChanges("{}");
+                alt.setProposedVendorSubstitutions("{}");
             }
 
             alt.setProjectCompletionForecast(c.getProjectCompletion() != null ? c.getProjectCompletion() : currentForecastCompletion);
@@ -323,53 +334,85 @@ public class ScheduleOptimizationService {
         List<TaskDependency> dependencies = taskDependencyRepository.findBySuccessorTaskProjectId(project.getId());
         List<TaskAssignment> assignments = taskAssignmentRepository.findByTaskProjectId(project.getId());
 
-        // Parse proposed reassignments
+        // Parse & apply all proposed mutations: worker reassignments, vendor substitutions, and schedule start shifts
         try {
-            Map<String, Object> reassignments = objectMapper.readValue(
-                    alt.getProposedReassignments() != null ? alt.getProposedReassignments() : "{}", Map.class);
+            Map<String, Object> reassignments = parseJsonMap(alt.getProposedReassignments());
+            Map<String, Object> vendorSubstitutions = parseJsonMap(alt.getProposedVendorSubstitutions());
+            Map<String, Object> scheduleChanges = parseJsonMap(alt.getProposedScheduleChanges());
 
             for (Map.Entry<String, Object> entry : reassignments.entrySet()) {
                 Long taskId = Long.parseLong(entry.getKey());
                 Long newWorkerId = Long.parseLong(entry.getValue().toString());
 
-                // Stale check 1: Target task still exists
-                Task t = tasks.stream().filter(item -> item.getId().equals(taskId)).findFirst()
-                        .orElseThrow(() -> new IllegalStateException("Recommendation is stale: target task #" + taskId + " no longer exists in project."));
-
-                // Stale check 2: Completed tasks cannot be reassigned
-                if (t.getStatus() == TaskStatus.COMPLETED) {
-                    throw new IllegalStateException("Recommendation is stale: task '" + t.getName() + "' is already COMPLETED and cannot be modified.");
-                }
-
-                // Stale check 3: Recommended worker exists and is AVAILABLE
+                Task t = findNonCompletedProjectTask(tasks, taskId);
                 Worker newWorker = workerRepository.findById(newWorkerId)
                         .orElseThrow(() -> new IllegalStateException("Recommendation is stale: worker #" + newWorkerId + " no longer exists."));
-
                 if (newWorker.getStatus() == WorkerStatus.UNAVAILABLE) {
                     throw new IllegalStateException("Recommendation is stale: recommended worker '" + newWorker.getName() + "' is currently UNAVAILABLE.");
                 }
+                if (project.getOrganization() != null && newWorker.getOrganization() != null
+                        && !newWorker.getOrganization().getId().equals(project.getOrganization().getId())) {
+                    throw new IllegalStateException("Cross-tenant violation: worker does not belong to project organization.");
+                }
 
-                // Find existing assignment for this task
                 Optional<TaskAssignment> existingOpt = assignments.stream()
                         .filter(a -> a.getTask().getId().equals(taskId))
                         .findFirst();
-
-                if (existingOpt.isPresent()) {
-                    TaskAssignment a = existingOpt.get();
-                    a.setWorker(newWorker);
-                    a.setVendor(null);
-                    a.setAssignmentType(AssignmentType.WORKER);
-                    taskAssignmentRepository.save(a);
-                } else {
+                TaskAssignment assignment = existingOpt.orElseGet(() -> {
                     TaskAssignment a = new TaskAssignment();
                     a.setTask(t);
-                    a.setWorker(newWorker);
-                    a.setAssignmentType(AssignmentType.WORKER);
-                    taskAssignmentRepository.save(a);
-                }
+                    return a;
+                });
+                assignment.setWorker(newWorker);
+                assignment.setVendor(null);
+                assignment.setAssignmentType(AssignmentType.WORKER);
+                taskAssignmentRepository.save(assignment);
             }
 
-            // Recalculate schedule
+            for (Map.Entry<String, Object> entry : vendorSubstitutions.entrySet()) {
+                Long taskId = Long.parseLong(entry.getKey());
+                Long newVendorId = Long.parseLong(entry.getValue().toString());
+
+                Task t = findNonCompletedProjectTask(tasks, taskId);
+                Vendor newVendor = vendorRepository.findById(newVendorId)
+                        .orElseThrow(() -> new IllegalStateException("Recommendation is stale: vendor #" + newVendorId + " no longer exists."));
+                if (!"ACTIVE".equalsIgnoreCase(newVendor.getStatus())) {
+                    throw new IllegalStateException("Recommendation is stale: vendor '" + newVendor.getName() + "' is no longer ACTIVE.");
+                }
+                if (project.getOrganization() != null && newVendor.getOrganization() != null
+                        && !newVendor.getOrganization().getId().equals(project.getOrganization().getId())) {
+                    throw new IllegalStateException("Cross-tenant violation: vendor does not belong to project organization.");
+                }
+
+                Optional<TaskAssignment> existingOpt = assignments.stream()
+                        .filter(a -> a.getTask().getId().equals(taskId))
+                        .findFirst();
+                TaskAssignment assignment = existingOpt.orElseGet(() -> {
+                    TaskAssignment a = new TaskAssignment();
+                    a.setTask(t);
+                    return a;
+                });
+                assignment.setWorker(null);
+                assignment.setVendor(newVendor);
+                assignment.setAssignmentType(AssignmentType.VENDOR);
+                taskAssignmentRepository.save(assignment);
+            }
+
+            for (Map.Entry<String, Object> entry : scheduleChanges.entrySet()) {
+                Long taskId = Long.parseLong(entry.getKey());
+                LocalDate newStart = LocalDate.parse(entry.getValue().toString());
+
+                Task t = findNonCompletedProjectTask(tasks, taskId);
+                if (!workingDayCalculator.isWorkingDay(newStart)) {
+                    newStart = workingDayCalculator.getNextWorkingDay(newStart);
+                }
+                t.setStartDate(newStart);
+                t.setPlannedStartDate(newStart);
+                int dur = t.getEstimatedDuration() != null ? Math.max(0, t.getEstimatedDuration()) : 1;
+                t.setPlannedFinishDate(workingDayCalculator.calculateFinishDate(newStart, dur));
+            }
+
+            // Recalculate schedule deterministically
             schedulingEngine.calculateSchedule(project, tasks, dependencies);
             taskRepository.saveAll(tasks);
             projectRepository.save(project);
@@ -378,14 +421,15 @@ public class ScheduleOptimizationService {
             rec.setAppliedAt(LocalDateTime.now());
             rec = optimizationRecommendationRepository.save(rec);
 
-            // Audit record
             OptimizationAuditLog audit = new OptimizationAuditLog();
             audit.setProject(project);
             audit.setRunId(rec.getOptimizationRun() != null ? rec.getOptimizationRun().getId() : null);
             audit.setRecommendationId(rec.getId());
             audit.setAction("RECOMMENDATION_APPLIED");
             audit.setPerformedBy(username != null ? username : "Manager");
-            audit.setDetails("Successfully applied recommendation #" + rec.getId() + ". Reassigned tasks: " + reassignments + ". New project completion: " + project.getExpectedCompletionDate());
+            audit.setDetails(String.format(
+                    "Successfully applied recommendation #%d. Workers: %s | Vendors: %s | Start shifts: %s | New forecast: %s",
+                    rec.getId(), reassignments, vendorSubstitutions, scheduleChanges, project.getExpectedCompletionDate()));
             optimizationAuditLogRepository.save(audit);
 
             if (project.getManager() != null) {
@@ -399,9 +443,11 @@ public class ScheduleOptimizationService {
                         null
                 );
             }
+        } catch (IllegalStateException | IllegalArgumentException ex) {
+            throw ex;
         } catch (Exception e) {
             log.error("Failed to apply recommendation {}: {}", recommendationId, e.getMessage());
-            throw new RuntimeException("Failed to apply recommendation: " + e.getMessage(), e);
+            throw new IllegalStateException("Failed to apply recommendation: " + e.getMessage(), e);
         }
 
         return mapToRecommendationDto(rec);
@@ -549,6 +595,7 @@ public class ScheduleOptimizationService {
         dto.setSummary(a.getSummary());
         dto.setProposedReassignments(a.getProposedReassignments());
         dto.setProposedScheduleChanges(a.getProposedScheduleChanges());
+        dto.setProposedVendorSubstitutions(a.getProposedVendorSubstitutions());
         dto.setProjectCompletionForecast(a.getProjectCompletionForecast());
         dto.setDeadlineStatus(a.getDeadlineStatus());
         dto.setWorkingDaysSaved(a.getWorkingDaysSaved());
@@ -594,5 +641,21 @@ public class ScheduleOptimizationService {
         dto.setDetails(a.getDetails());
         dto.setCreatedAt(a.getCreatedAt());
         return dto;
+    }
+
+    private Map<String, Object> parseJsonMap(String json) throws JsonProcessingException {
+        if (json == null || json.isBlank()) {
+            return Collections.emptyMap();
+        }
+        return objectMapper.readValue(json, new TypeReference<>() {});
+    }
+
+    private Task findNonCompletedProjectTask(List<Task> tasks, Long taskId) {
+        Task t = tasks.stream().filter(item -> item.getId().equals(taskId)).findFirst()
+                .orElseThrow(() -> new IllegalStateException("Recommendation is stale: target task #" + taskId + " no longer exists in project."));
+        if (t.getStatus() == TaskStatus.COMPLETED) {
+            throw new IllegalStateException("Recommendation is stale: task '" + t.getName() + "' is already COMPLETED and cannot be modified.");
+        }
+        return t;
     }
 }

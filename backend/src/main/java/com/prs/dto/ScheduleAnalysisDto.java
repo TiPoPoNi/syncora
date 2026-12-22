@@ -27,4 +27,7 @@ public class ScheduleAnalysisDto {
     private List<String> criticalPath;
     private List<ResourceConflict> resourceConflicts;
     private List<String> schedulingWarnings;
+    @Builder.Default
+    private Boolean feasible = true;
+    private List<String> infeasibilityReasons;
 }

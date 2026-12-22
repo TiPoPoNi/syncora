@@ -2,8 +2,10 @@ package com.prs.controller;
 
 import com.prs.dto.TaskDependencyDto;
 import com.prs.service.TaskDependencyService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -27,7 +29,8 @@ public class TaskDependencyController {
     }
 
     @PostMapping("/tasks/{taskId}/dependencies")
-    public ResponseEntity<?> addDependency(@PathVariable Long taskId, @RequestBody TaskDependencyDto dto) {
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER', 'API_CLIENT') and @apiScope.has('tasks:write', 'schedules:write')")
+    public ResponseEntity<?> addDependency(@PathVariable Long taskId, @Valid @RequestBody TaskDependencyDto dto) {
         try {
             return ResponseEntity.ok(service.addDependency(taskId, dto));
         } catch (IllegalArgumentException e) {
@@ -36,6 +39,7 @@ public class TaskDependencyController {
     }
 
     @DeleteMapping("/dependencies/{dependencyId}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER', 'API_CLIENT') and @apiScope.has('tasks:write', 'schedules:write')")
     public ResponseEntity<Void> removeDependency(@PathVariable Long dependencyId) {
         service.removeDependency(dependencyId);
         return ResponseEntity.ok().build();

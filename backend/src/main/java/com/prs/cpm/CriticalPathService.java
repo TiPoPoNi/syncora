@@ -1,10 +1,12 @@
 package com.prs.cpm;
 
+import com.prs.entity.DependencyType;
 import com.prs.entity.Task;
 import com.prs.entity.TaskDependency;
 import com.prs.graph.DependencyGraph;
 import com.prs.graph.TaskNode;
 import com.prs.graph.TopologicalSorter;
+import com.prs.scheduler.WorkCalendarConfig;
 import com.prs.scheduler.WorkingDayCalculator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -20,12 +22,29 @@ public class CriticalPathService {
     private final WorkingDayCalculator workingDayCalculator;
 
     public CriticalPathResult calculate(LocalDate projectStartDate, List<Task> tasks, List<TaskDependency> dependencies) {
+        return calculate(projectStartDate, tasks, dependencies, WorkCalendarConfig.defaultWorkWeek());
+    }
+
+    public CriticalPathResult calculate(
+            LocalDate projectStartDate,
+            List<Task> tasks,
+            List<TaskDependency> dependencies,
+            WorkCalendarConfig calendarConfig) {
+
+        WorkCalendarConfig config = calendarConfig != null ? calendarConfig : WorkCalendarConfig.defaultWorkWeek();
+        LocalDate effectiveStart = workingDayCalculator.getEffectiveStartDate(
+                projectStartDate != null ? projectStartDate : LocalDate.now(config.getTimeZone()), config);
+
         if (tasks == null || tasks.isEmpty()) {
-            LocalDate start = projectStartDate != null ? projectStartDate : LocalDate.now();
             return CriticalPathResult.builder()
                     .minimumDurationWorkingDays(0)
-                    .projectStartDate(start)
-                    .earliestProjectedCompletion(start)
+                    .projectStartDate(effectiveStart)
+                    .earliestProjectedCompletion(effectiveStart)
+                    .taskResults(Collections.emptyList())
+                    .criticalTaskIds(Collections.emptySet())
+                    .representativeCriticalPath(Collections.emptyList())
+                    .allCriticalPaths(Collections.emptyList())
+                    .criticalTaskNames(Collections.emptyList())
                     .build();
         }
 
@@ -40,6 +59,19 @@ public class CriticalPathService {
         TopologicalSorter sorter = new TopologicalSorter();
         List<TaskNode> sortedNodes = sorter.sort(graph);
 
+        Map<String, DependencyType> edgeTypes = new HashMap<>();
+        if (dependencies != null) {
+            for (TaskDependency dep : dependencies) {
+                if (dep.getPredecessorTask() != null && dep.getSuccessorTask() != null
+                        && dep.getPredecessorTask().getId() != null && dep.getSuccessorTask().getId() != null) {
+                    edgeTypes.put(
+                            dep.getPredecessorTask().getId() + "->" + dep.getSuccessorTask().getId(),
+                            dep.getDependencyType() != null ? dep.getDependencyType() : DependencyType.FINISH_TO_START
+                    );
+                }
+            }
+        }
+
         Map<Long, Integer> durations = new HashMap<>();
         Map<Long, Integer> earlyStart = new HashMap<>();
         Map<Long, Integer> earlyFinish = new HashMap<>();
@@ -47,12 +79,16 @@ public class CriticalPathService {
         Map<Long, Integer> lateFinish = new HashMap<>();
 
         for (Task task : tasks) {
-            int d = (task.getEstimatedDuration() != null && task.getEstimatedDuration() > 0)
-                    ? task.getEstimatedDuration() : 1;
+            Integer est = task.getEstimatedDuration();
+            if (est != null && est < 0) {
+                throw new IllegalArgumentException("Task estimatedDuration cannot be negative: " + est);
+            }
+            // Explicit duration 0 is treated as a zero-duration milestone; null defaults to 1 working day.
+            int d = (est != null) ? est : 1;
             durations.put(task.getId(), d);
         }
 
-        // 1. Forward Pass
+        // 1. Forward Pass respecting all 4 dependency modes
         for (TaskNode node : sortedNodes) {
             long taskId = node.getTask().getId();
             int duration = durations.get(taskId);
@@ -60,9 +96,18 @@ public class CriticalPathService {
 
             for (TaskNode pred : node.getPredecessors()) {
                 long predId = pred.getTask().getId();
+                int predEs = earlyStart.getOrDefault(predId, 0);
                 int predEf = earlyFinish.getOrDefault(predId, 0);
-                if (predEf > es) {
-                    es = predEf;
+                DependencyType type = edgeTypes.getOrDefault(predId + "->" + taskId, DependencyType.FINISH_TO_START);
+
+                int requiredEs = switch (type) {
+                    case FINISH_TO_START -> predEf;
+                    case START_TO_START -> predEs;
+                    case FINISH_TO_FINISH -> Math.max(0, predEf - duration);
+                    case START_TO_FINISH -> Math.max(0, predEs - duration);
+                };
+                if (requiredEs > es) {
+                    es = requiredEs;
                 }
             }
 
@@ -70,7 +115,6 @@ public class CriticalPathService {
             earlyFinish.put(taskId, es + duration);
         }
 
-        // Minimum Project Duration D
         int projectDuration = 0;
         for (int ef : earlyFinish.values()) {
             if (ef > projectDuration) {
@@ -78,7 +122,7 @@ public class CriticalPathService {
             }
         }
 
-        // 2. Backward Pass (in reverse topological order)
+        // 2. Backward Pass in reverse topological order
         for (int i = sortedNodes.size() - 1; i >= 0; i--) {
             TaskNode node = sortedNodes.get(i);
             long taskId = node.getTask().getId();
@@ -90,8 +134,17 @@ public class CriticalPathService {
                 for (TaskNode succ : node.getSuccessors()) {
                     long succId = succ.getTask().getId();
                     int succLs = lateStart.get(succId);
-                    if (succLs < lf) {
-                        lf = succLs;
+                    int succLf = lateFinish.get(succId);
+                    DependencyType type = edgeTypes.getOrDefault(taskId + "->" + succId, DependencyType.FINISH_TO_START);
+
+                    int allowedLf = switch (type) {
+                        case FINISH_TO_START -> succLs;
+                        case START_TO_START -> succLs + duration;
+                        case FINISH_TO_FINISH -> succLf;
+                        case START_TO_FINISH -> succLf + duration;
+                    };
+                    if (allowedLf < lf) {
+                        lf = allowedLf;
                     }
                 }
             }
@@ -101,12 +154,8 @@ public class CriticalPathService {
         }
 
         // 3. Slack & Critical Tasks
-        LocalDate effectiveStart = workingDayCalculator.getEffectiveStartDate(
-                projectStartDate != null ? projectStartDate : LocalDate.now()
-        );
-
         List<CpmTaskResult> taskResults = new ArrayList<>();
-        Set<Long> criticalTaskIds = new HashSet<>();
+        Set<Long> criticalTaskIds = new TreeSet<>();
         Map<Long, CpmTaskResult> resultMap = new HashMap<>();
 
         for (Task task : tasks) {
@@ -123,15 +172,19 @@ public class CriticalPathService {
             }
 
             int dur = durations.get(taskId);
-            LocalDate esDate = (es == 0) ? effectiveStart : workingDayCalculator.addWorkingDays(effectiveStart, es);
-            LocalDate efDate = workingDayCalculator.calculateFinishDate(esDate, dur);
+            LocalDate esDate = (es == 0) ? effectiveStart : workingDayCalculator.addWorkingDays(effectiveStart, es, config);
+            LocalDate efDate = workingDayCalculator.calculateFinishDate(esDate, dur, config);
 
-            LocalDate lsDate = (ls == 0) ? effectiveStart : workingDayCalculator.addWorkingDays(effectiveStart, ls);
-            LocalDate lfDate = workingDayCalculator.calculateFinishDate(lsDate, dur);
+            LocalDate lsDate = (ls == 0) ? effectiveStart : workingDayCalculator.addWorkingDays(effectiveStart, ls, config);
+            LocalDate lfDate = workingDayCalculator.calculateFinishDate(lsDate, dur, config);
 
             TaskNode node = graph.getNodes().get(taskId);
-            List<Long> predIds = node != null ? node.getPredecessors().stream().map(p -> p.getTask().getId()).collect(Collectors.toList()) : Collections.emptyList();
-            List<Long> succIds = node != null ? node.getSuccessors().stream().map(s -> s.getTask().getId()).collect(Collectors.toList()) : Collections.emptyList();
+            List<Long> predIds = node != null
+                    ? node.getPredecessors().stream().map(p -> p.getTask().getId()).sorted().collect(Collectors.toList())
+                    : Collections.emptyList();
+            List<Long> succIds = node != null
+                    ? node.getSuccessors().stream().map(s -> s.getTask().getId()).sorted().collect(Collectors.toList())
+                    : Collections.emptyList();
 
             CpmTaskResult taskRes = CpmTaskResult.builder()
                     .taskId(taskId)
@@ -155,15 +208,16 @@ public class CriticalPathService {
             resultMap.put(taskId, taskRes);
         }
 
-        // Sort taskResults in topological order
+        // Deterministic topological + ID ordering
         Map<Long, Integer> orderMap = new HashMap<>();
         for (int i = 0; i < sortedNodes.size(); i++) {
             orderMap.put(sortedNodes.get(i).getTask().getId(), i);
         }
-        taskResults.sort(Comparator.comparingInt(t -> orderMap.getOrDefault(t.getTaskId(), 0)));
+        taskResults.sort(Comparator.comparingInt((CpmTaskResult t) -> orderMap.getOrDefault(t.getTaskId(), 0))
+                .thenComparingLong(CpmTaskResult::getTaskId));
 
-        // 4. Find Critical Paths
-        List<List<Long>> allCriticalPaths = findCriticalPaths(graph, criticalTaskIds, earlyStart, earlyFinish, projectDuration);
+        // 4. Deterministically extract all critical paths
+        List<List<Long>> allCriticalPaths = findCriticalPaths(graph, criticalTaskIds, earlyStart, earlyFinish, edgeTypes, projectDuration);
         List<Long> representativePath = allCriticalPaths.isEmpty() ? Collections.emptyList() : allCriticalPaths.get(0);
 
         List<String> criticalTaskNames = representativePath.stream()
@@ -194,14 +248,17 @@ public class CriticalPathService {
             Set<Long> criticalTaskIds,
             Map<Long, Integer> earlyStart,
             Map<Long, Integer> earlyFinish,
+            Map<String, DependencyType> edgeTypes,
             int projectDuration) {
 
         List<List<Long>> paths = new ArrayList<>();
         if (criticalTaskIds.isEmpty()) return paths;
 
-        // Start tasks: critical tasks that have no critical predecessors
         List<Long> startTasks = new ArrayList<>();
         for (Long id : criticalTaskIds) {
+            if (earlyStart.getOrDefault(id, 0) != 0) {
+                continue;
+            }
             TaskNode node = graph.getNodes().get(id);
             boolean hasCriticalPred = false;
             if (node != null) {
@@ -216,12 +273,23 @@ public class CriticalPathService {
                 startTasks.add(id);
             }
         }
+        if (startTasks.isEmpty()) {
+            // Fallback for constrained edge types where critical entry has ES > 0
+            for (Long id : criticalTaskIds) {
+                TaskNode node = graph.getNodes().get(id);
+                boolean hasCriticalPred = node != null && node.getPredecessors().stream()
+                        .anyMatch(p -> criticalTaskIds.contains(p.getTask().getId()));
+                if (!hasCriticalPred) {
+                    startTasks.add(id);
+                }
+            }
+        }
+        Collections.sort(startTasks);
 
         for (Long startId : startTasks) {
             List<Long> currentPath = new ArrayList<>();
-            dfsCriticalPath(startId, currentPath, paths, graph, criticalTaskIds, earlyStart, earlyFinish, projectDuration);
+            dfsCriticalPath(startId, currentPath, paths, graph, criticalTaskIds, earlyStart, earlyFinish, edgeTypes, projectDuration);
         }
-
         return paths;
     }
 
@@ -233,6 +301,7 @@ public class CriticalPathService {
             Set<Long> criticalTaskIds,
             Map<Long, Integer> earlyStart,
             Map<Long, Integer> earlyFinish,
+            Map<String, DependencyType> edgeTypes,
             int projectDuration) {
 
         currentPath.add(currentId);
@@ -240,23 +309,32 @@ public class CriticalPathService {
 
         List<Long> validCriticalSuccessors = new ArrayList<>();
         if (node != null) {
-            int currentEf = earlyFinish.get(currentId);
+            int curEs = earlyStart.get(currentId);
+            int curEf = earlyFinish.get(currentId);
             for (TaskNode succ : node.getSuccessors()) {
                 long succId = succ.getTask().getId();
-                if (criticalTaskIds.contains(succId) && earlyStart.get(succId) == currentEf) {
+                if (!criticalTaskIds.contains(succId)) continue;
+                DependencyType type = edgeTypes.getOrDefault(currentId + "->" + succId, DependencyType.FINISH_TO_START);
+                boolean tightEdge = switch (type) {
+                    case FINISH_TO_START -> earlyStart.get(succId) == curEf;
+                    case START_TO_START -> earlyStart.get(succId) == curEs;
+                    case FINISH_TO_FINISH -> earlyFinish.get(succId) == curEf;
+                    case START_TO_FINISH -> earlyFinish.get(succId) == curEs;
+                };
+                if (tightEdge) {
                     validCriticalSuccessors.add(succId);
                 }
             }
         }
+        Collections.sort(validCriticalSuccessors);
 
         if (validCriticalSuccessors.isEmpty()) {
-            // Reached terminal task on critical path
             if (earlyFinish.get(currentId) == projectDuration) {
                 allPaths.add(new ArrayList<>(currentPath));
             }
         } else {
             for (Long succId : validCriticalSuccessors) {
-                dfsCriticalPath(succId, currentPath, allPaths, graph, criticalTaskIds, earlyStart, earlyFinish, projectDuration);
+                dfsCriticalPath(succId, currentPath, allPaths, graph, criticalTaskIds, earlyStart, earlyFinish, edgeTypes, projectDuration);
             }
         }
 

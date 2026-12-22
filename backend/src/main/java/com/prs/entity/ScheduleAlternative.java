@@ -33,6 +33,9 @@ public class ScheduleAlternative {
     @Column(name = "proposed_schedule_changes", columnDefinition = "TEXT")
     private String proposedScheduleChanges;
 
+    @Column(name = "proposed_vendor_substitutions", columnDefinition = "TEXT")
+    private String proposedVendorSubstitutions;
+
     @Column(name = "project_completion_forecast", nullable = false)
     private LocalDate projectCompletionForecast;
 

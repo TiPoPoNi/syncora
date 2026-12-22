@@ -4,6 +4,7 @@ import com.prs.dto.*;
 import com.prs.optimization.ScheduleOptimizationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
@@ -18,6 +19,7 @@ public class OptimizationController {
 
     // 1. Start an optimization run
     @PostMapping("/api/projects/{projectId}/optimization/runs")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER', 'API_CLIENT') and @apiScope.has('optimization:write', 'schedules:write')")
     public ResponseEntity<OptimizationRunDto> startOptimizationRun(
             @PathVariable Long projectId,
             @RequestBody(required = false) StartOptimizationRequest request,
@@ -63,6 +65,7 @@ public class OptimizationController {
 
     // 7. Approve recommendation
     @PostMapping("/api/recommendations/{recommendationId}/approve")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER', 'API_CLIENT') and @apiScope.has('optimization:write', 'schedules:write')")
     public ResponseEntity<OptimizationRecommendationDto> approveRecommendation(
             @PathVariable Long recommendationId,
             Authentication authentication) {
@@ -72,6 +75,7 @@ public class OptimizationController {
 
     // 8. Reject recommendation
     @PostMapping("/api/recommendations/{recommendationId}/reject")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER', 'API_CLIENT') and @apiScope.has('optimization:write', 'schedules:write')")
     public ResponseEntity<OptimizationRecommendationDto> rejectRecommendation(
             @PathVariable Long recommendationId,
             Authentication authentication) {
@@ -81,6 +85,7 @@ public class OptimizationController {
 
     // 9. Apply recommendation
     @PostMapping("/api/recommendations/{recommendationId}/apply")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER', 'API_CLIENT') and @apiScope.has('optimization:write', 'schedules:write')")
     public ResponseEntity<OptimizationRecommendationDto> applyRecommendation(
             @PathVariable Long recommendationId,
             Authentication authentication) {
