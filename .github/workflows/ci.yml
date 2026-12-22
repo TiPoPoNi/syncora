@@ -239,7 +239,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Scan Repository Dependencies for High/Critical CVEs
-        uses: aquasecurity/trivy-action@0.29.0
+        uses: aquasecurity/trivy-action@v0.35.0
         with:
           scan-type: 'fs'
           scan-ref: '.'
@@ -277,7 +277,7 @@ jobs:
           docker build -t syncora-ai:ci ./ai-service
 
       - name: Scan Backend Container Image (Trivy)
-        uses: aquasecurity/trivy-action@0.29.0
+        uses: aquasecurity/trivy-action@v0.35.0
         with:
           image-ref: 'syncora-backend:ci'
           severity: 'CRITICAL,HIGH'
@@ -285,7 +285,7 @@ jobs:
           exit-code: '1'
 
       - name: Scan Frontend Container Image (Trivy)
-        uses: aquasecurity/trivy-action@0.29.0
+        uses: aquasecurity/trivy-action@v0.35.0
         with:
           image-ref: 'syncora-frontend:ci'
           severity: 'CRITICAL,HIGH'
@@ -293,7 +293,7 @@ jobs:
           exit-code: '1'
 
       - name: Scan AI Container Image (Trivy)
-        uses: aquasecurity/trivy-action@0.29.0
+        uses: aquasecurity/trivy-action@v0.35.0
         with:
           image-ref: 'syncora-ai:ci'
           severity: 'CRITICAL,HIGH'

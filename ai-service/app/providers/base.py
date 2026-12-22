@@ -1,6 +1,8 @@
 from abc import ABC, abstractmethod
+
 from ..schemas.assistant import AssistantChatRequest, AssistantChatResponse
 from ..schemas.scenario import ScenarioExplanationRequest, ScenarioExplanationResponse
+
 
 class BaseLLMProvider(ABC):
     

@@ -1,12 +1,14 @@
 import hmac
 import logging
 from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from .config import settings
-from .api.routes import router as assistant_router
+
 from .api.ml_routes import router as ml_router
+from .api.routes import router as assistant_router
+from .config import settings
 from .ml.ml_service import ml_service
 
 logging.basicConfig(

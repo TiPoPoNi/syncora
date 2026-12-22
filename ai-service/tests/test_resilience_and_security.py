@@ -1,7 +1,8 @@
 import pytest
 from fastapi.testclient import TestClient
-from app.main import app
+
 from app.config import settings
+from app.main import app
 from app.providers.openai_provider import OpenAIProvider
 from app.schemas.assistant import AssistantChatRequest, ProjectContext, TaskContext
 

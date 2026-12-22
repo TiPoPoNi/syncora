@@ -1,4 +1,5 @@
 from fastapi import APIRouter, HTTPException
+
 from ..config import settings
 from ..schemas.assistant import AssistantChatRequest, AssistantChatResponse
 from ..schemas.scenario import ScenarioExplanationRequest, ScenarioExplanationResponse

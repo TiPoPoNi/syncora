@@ -1,7 +1,7 @@
-from typing import List
-from .base import BaseLLMProvider
 from ..schemas.assistant import AssistantChatRequest, AssistantChatResponse
 from ..schemas.scenario import ScenarioExplanationRequest, ScenarioExplanationResponse
+from .base import BaseLLMProvider
+
 
 class MockLLMProvider(BaseLLMProvider):
     """
@@ -31,8 +31,8 @@ class MockLLMProvider(BaseLLMProvider):
                     f"• **Project Deadline**: {ctx.deadline or 'Not set'}\n"
                     f"• **Variance**: {ctx.workingDaysVariance} working day(s) against target.\n\n"
                     f"**Identified Root Causes from Project Records**:\n" + "\n".join(delay_texts) + "\n\n"
-                    f"Because these tasks sit on or feed into downstream dependencies, the delays propagated through the schedule calculation. "
-                    f"If you wish to mitigate this overrun, consult the **Schedule Optimization** recommendations to evaluate resource substitutions or slack adjustments."
+                    "Because these tasks sit on or feed into downstream dependencies, the delays propagated through the schedule calculation. "
+                    "If you wish to mitigate this overrun, consult the **Schedule Optimization** recommendations to evaluate resource substitutions or slack adjustments."
                 )
             else:
                 answer = (
@@ -151,7 +151,6 @@ class MockLLMProvider(BaseLLMProvider):
     async def generate_scenario_explanation(self, request: ScenarioExplanationRequest) -> ScenarioExplanationResponse:
         params = request.scenarioParameters
         sim = request.simulationResult
-        ctx = request.projectContext
 
         diff = sim.workingDaysDifference
         if diff > 0:

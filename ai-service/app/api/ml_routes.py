@@ -1,7 +1,14 @@
 from typing import Optional
+
 from fastapi import APIRouter, HTTPException, Query
-from ..ml.schemas import TaskFeaturesInput, TaskDelayRiskPrediction, PipelineEvaluationMetrics, TrainPipelineRequest
+
 from ..ml.ml_service import ml_service
+from ..ml.schemas import (
+    PipelineEvaluationMetrics,
+    TaskDelayRiskPrediction,
+    TaskFeaturesInput,
+    TrainPipelineRequest,
+)
 
 router = APIRouter(prefix="/ml", tags=["Machine Learning"])
 
@@ -27,7 +34,7 @@ async def train_ml_pipeline(request: TrainPipelineRequest):
     try:
         return ml_service.train_from_records(request, is_retrain=False)
     except ValueError as err:
-        raise HTTPException(status_code=400, detail=str(err))
+        raise HTTPException(status_code=400, detail=str(err)) from err
 
 
 @router.post("/retrain", response_model=PipelineEvaluationMetrics)
@@ -36,7 +43,7 @@ async def retrain_ml_pipeline(request: TrainPipelineRequest):
     try:
         return ml_service.train_from_records(request, is_retrain=True)
     except ValueError as err:
-        raise HTTPException(status_code=400, detail=str(err))
+        raise HTTPException(status_code=400, detail=str(err)) from err
 
 
 @router.post("/predict-delay-risk", response_model=TaskDelayRiskPrediction)

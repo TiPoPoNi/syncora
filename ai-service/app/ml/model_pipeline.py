@@ -1,27 +1,29 @@
-import os
 import math
-import numpy as np
+import os
 from datetime import datetime, timedelta
-from typing import Tuple, List, Optional
-from sklearn.pipeline import Pipeline
-from sklearn.impute import SimpleImputer
-from sklearn.preprocessing import StandardScaler
+from typing import List, Optional, Tuple
+
+import numpy as np
 from sklearn.dummy import DummyClassifier
-from sklearn.linear_model import LogisticRegression, Ridge
-from sklearn.tree import DecisionTreeClassifier
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
+from sklearn.impute import SimpleImputer
+from sklearn.linear_model import LogisticRegression, Ridge
 from sklearn.metrics import (
     accuracy_score,
-    precision_score,
-    recall_score,
-    f1_score,
-    roc_auc_score,
     confusion_matrix,
+    f1_score,
     mean_absolute_error,
     mean_squared_error,
+    precision_score,
+    recall_score,
+    roc_auc_score,
 )
-from .schemas import PipelineEvaluationMetrics, HistoricalTrainingSample, TaskFeaturesInput
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.tree import DecisionTreeClassifier
+
 from .feature_extractor import extract_features
+from .schemas import HistoricalTrainingSample, PipelineEvaluationMetrics, TaskFeaturesInput
 
 MODEL_DIR = os.path.join(os.path.dirname(__file__), "models")
 

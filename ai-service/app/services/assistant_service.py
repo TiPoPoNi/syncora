@@ -1,7 +1,8 @@
 import logging
+
+from ..providers.openai_provider import get_llm_provider
 from ..schemas.assistant import AssistantChatRequest, AssistantChatResponse
 from ..schemas.scenario import ScenarioExplanationRequest, ScenarioExplanationResponse
-from ..providers.openai_provider import get_llm_provider
 
 logger = logging.getLogger(__name__)
 

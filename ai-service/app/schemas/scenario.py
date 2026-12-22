@@ -1,6 +1,9 @@
-from typing import List, Optional, Dict, Any
+from typing import List, Optional
+
 from pydantic import BaseModel, Field
+
 from .assistant import ProjectContext
+
 
 class ScenarioParameters(BaseModel):
     scenarioType: str # "TASK_DELAY", "WORKER_REASSIGNMENT", "VENDOR_SUBSTITUTION"

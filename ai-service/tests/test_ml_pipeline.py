@@ -1,16 +1,17 @@
 import os
+
 import pytest
-from datetime import datetime
 from fastapi.testclient import TestClient
+
 from app.main import app
+from app.ml.feature_extractor import FEATURE_NAMES, extract_features
 from app.ml.ml_service import ml_service
-from app.ml.schemas import TaskFeaturesInput
-from app.ml.feature_extractor import extract_features, FEATURE_NAMES
 from app.ml.model_pipeline import (
     generate_benchmark_fixtures,
     temporal_train_test_split,
-    train_and_evaluate_pipeline
+    train_and_evaluate_pipeline,
 )
+from app.ml.schemas import TaskFeaturesInput
 
 client = TestClient(app)
 

@@ -1,19 +1,26 @@
-import os
 import json
-import joblib
 import logging
-import numpy as np
+import os
 from datetime import datetime, timezone
 from typing import Optional
+
+import joblib
+import numpy as np
+
 from ..config import settings
-from .schemas import TaskFeaturesInput, TaskDelayRiskPrediction, PipelineEvaluationMetrics, TrainPipelineRequest
-from .feature_extractor import extract_features, extract_contributing_factors
+from .feature_extractor import extract_contributing_factors, extract_features
 from .model_pipeline import (
     MODEL_DIR,
     generate_benchmark_fixtures,
     prepare_training_arrays,
     temporal_train_test_split,
     train_and_evaluate_pipeline,
+)
+from .schemas import (
+    PipelineEvaluationMetrics,
+    TaskDelayRiskPrediction,
+    TaskFeaturesInput,
+    TrainPipelineRequest,
 )
 
 logger = logging.getLogger("syncora.ai.ml")

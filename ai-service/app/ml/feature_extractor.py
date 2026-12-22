@@ -1,5 +1,7 @@
+from typing import List
+
 import numpy as np
-from typing import List, Dict, Any
+
 from .schemas import TaskFeaturesInput
 
 PRIORITY_MAP = {

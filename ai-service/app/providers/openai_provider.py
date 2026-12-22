@@ -1,11 +1,13 @@
 import json
 import logging
+
 import httpx
-from .base import BaseLLMProvider
-from .mock_provider import MockLLMProvider
+
+from ..config import settings
 from ..schemas.assistant import AssistantChatRequest, AssistantChatResponse
 from ..schemas.scenario import ScenarioExplanationRequest, ScenarioExplanationResponse
-from ..config import settings
+from .base import BaseLLMProvider
+from .mock_provider import MockLLMProvider
 
 logger = logging.getLogger("syncora.ai.openai")
 
