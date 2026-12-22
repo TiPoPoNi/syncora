@@ -7,6 +7,7 @@ import { DelayImpactPanel, DelayImpactData } from '../components/DelayImpactPane
 import { ScheduleDependenciesView } from '../components/ScheduleDependenciesView';
 import { ScheduleResourcesView } from '../components/ScheduleResourcesView';
 import { useOrganization } from '../context/OrganizationContext';
+import { useAuth } from '../context/AuthContext';
 import {
   Calendar,
   GitBranch,
@@ -113,6 +114,9 @@ export function Schedule() {
   const exportMenuRef = useRef<HTMLDivElement>(null);
 
   const { currentOrg } = useOrganization();
+  const { user } = useAuth();
+  const roleStr = (currentOrg?.currentUserRole || currentOrg?.userRole || user?.role || '').toUpperCase();
+  const canEditSchedule = ['ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER'].includes(roleStr);
 
   // Close export dropdown when clicking outside
   useEffect(() => {
@@ -247,6 +251,24 @@ export function Schedule() {
     }
   };
 
+  const handleUpdateTaskSchedule = async (
+    taskId: number,
+    updates: { plannedStartDate: string; estimatedDuration: number }
+  ) => {
+    if (!selectedProjectId) return;
+    setPageError(null);
+    setPageSuccess(null);
+    try {
+      await api.put(`/tasks/${taskId}`, updates);
+      await api.post(`/projects/${selectedProjectId}/schedule/recalculate`);
+      await loadProjectData(selectedProjectId);
+      setPageSuccess('Task schedule updated and CPM critical path recalculated.');
+    } catch (err: any) {
+      const msg = err.response?.data?.message || err.message || 'Failed to update task schedule.';
+      setPageError(msg);
+    }
+  };
+
   // 4. Export Handlers
   const handleExport = async (type: 'calendar' | 'tasks' | 'assignments' | 'delays') => {
     if (!selectedProjectId) return;
@@ -276,6 +298,9 @@ export function Schedule() {
 
   const selectedProject = projects.find((p) => p.id === selectedProjectId);
   const tasksList = ganttData?.tasks.map((t) => ({ id: t.id, name: t.name, status: t.status, duration: t.duration })) || [];
+  const conflictedTaskIds = conflicts
+    .flatMap((c: any) => [c.taskId1, c.taskId2])
+    .filter((id: any): id is number => typeof id === 'number');
 
   // Summary Metrics from live backend data
   const totalTasksCount = ganttData?.tasks?.length ?? 0;
@@ -599,7 +624,12 @@ export function Schedule() {
         <div>
           {/* Tab 1: Gantt Chart */}
           {activeTab === 'gantt' && ganttData && (
-            <GanttChart data={ganttData} />
+            <GanttChart
+              data={ganttData}
+              canEdit={canEditSchedule}
+              conflictedTaskIds={conflictedTaskIds}
+              onUpdateTaskSchedule={handleUpdateTaskSchedule}
+            />
           )}
 
           {/* Tab 2: Critical Path (CPM) */}

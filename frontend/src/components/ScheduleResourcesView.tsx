@@ -11,6 +11,10 @@ export interface ResourceConflictItem {
   conflictingTask2: string;
   overlapStart: string;
   overlapEnd: string;
+  conflictType?: string;
+  severity?: string;
+  totalAllocationPercentage?: number;
+  recommendation?: string;
 }
 
 export interface TaskAssignmentItem {
@@ -155,9 +159,27 @@ export function ScheduleResourcesView({
                   <div className="flex items-start space-x-2.5">
                     <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0 mt-0.5" />
                     <div>
-                      <span className="font-bold text-gray-900 text-xs">{c.resource}</span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-bold text-gray-900 text-xs">{c.resource}</span>
+                        {c.severity && (
+                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded uppercase ${
+                            c.severity === 'CRITICAL'
+                              ? 'bg-rose-700 text-white'
+                              : c.severity === 'HIGH'
+                                ? 'bg-orange-100 text-orange-800 border border-orange-300'
+                                : 'bg-amber-100 text-amber-800 border border-amber-300'
+                          }`}>
+                            {c.severity}
+                          </span>
+                        )}
+                        {c.totalAllocationPercentage && c.totalAllocationPercentage > 100 && (
+                          <span className="text-[10px] font-semibold text-rose-700 bg-rose-100 px-1.5 py-0.5 rounded">
+                            {c.totalAllocationPercentage}% load
+                          </span>
+                        )}
+                      </div>
                       <p className="text-[11px] text-gray-600 mt-0.5">
-                        Double-booked across concurrent tasks
+                        {c.recommendation || 'Double-booked across concurrent tasks'}
                       </p>
                     </div>
                   </div>
