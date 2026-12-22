@@ -1,6 +1,32 @@
 # Changelog
 
-All notable changes to the **Project Resource Allocation & Scheduling System (PRS)** are documented in this file.
+All notable changes to **SYNCORA — Project Resource Allocation & Scheduling System** are documented in this file.
+
+## [v2.0.0] - Engineering Upgrade, Multi-Tenant Hardening & Production Verification (2026-12-23)
+### Security & Multi-Tenancy
+- Centralized fail-closed `TenantAuthorizationHelper` enforcing organization isolation across controllers, services, API keys, and optimizer workflows.
+- Added global case-insensitive username uniqueness (`LOWER(username)`), SHA-256 single-use invitation and password-reset tokens, refresh-token rotation with replay detection, brute-force login throttling, and `ProdSecurityValidator` guarding against insecure default secrets in production.
+- Eliminated unauthenticated debug fallbacks and masked sensitive headers/tokens in application logs.
+
+### Scheduling Engine, Conflict Detection & Working Calendars
+- Verified deterministic CPM scheduling across all 4 precedence relationships (`FS`, `SS`, `FF`, `SF`), Kahn's topological cycle detection, delay propagation, multi-objective optimization (`proposedTaskStartDates`, `proposedVendorSubstitutions`, `CandidateValidator`), and pessimistic locking (`PESSIMISTIC_WRITE`) for concurrent worker allocations.
+- Upgraded `WorkingDayCalculator` with configurable organization work-week policies, public holidays, and employee blocked availability dates (`V17`).
+- Switched conflict matching to stable task IDs (resolving duplicate task names, completed tasks, partial capacities, and vendor substitutions).
+
+### Financial Controls, Preferences & Integrations
+- Standardized `BigDecimal` monetary arithmetic, duplicate-transaction protection, and over-delivery quantity guards across budgets, purchase orders, and delivery challans.
+- Consolidated fragmented user & notification preference entities into a single authoritative `user_preferences` schema (`V17`).
+- Implemented Spring Boot SMTP template delivery (`JavaMailSender`), real Google Calendar and Microsoft Outlook OAuth flows with token refresh/revocation, SSRF-protected signed webhooks, and scoped API keys (`prs_live_...`).
+
+### AI/ML Pipeline, Frontend UX & Production Separation
+- Connected `TaskOutcomeRecord` metrics end-to-end to the FastAPI AI/ML service with time-ordered feature engineering, Scikit-Learn training, regression/classification metrics (`MAE`, `RMSE`, `Precision`, `Recall`, `F1`), `>= 100`-record model activation gate, and deterministic fallback.
+- Harmonized synthetic demonstration data under **Nexora Technologies (`NEX`)** and strictly separated GitHub Pages static demo mode (`VITE_DEMO_MODE=true`) from production API builds.
+- Responsive UI polish validated at `<= 4px` horizontal overflow across 7 desktop and mobile viewports (`1920x1080` through `360x800`), safe inline markdown rendering in the AI assistant panel, and overflow-safe financial/vendor tables.
+
+### DevOps, Verification & Repository Cleanup
+- Added multi-stage non-root Dockerfiles (Java 21 JRE, Nginx Alpine, Python 3.12 Slim), `docker-compose.prod.yml` with internal service networking, Maven Wrapper (`mvnw` / `mvnw.cmd`), `ai-service/pyproject.toml`, and GitHub Actions CI/CD workflows (backend PostgreSQL 16 + Testcontainers, JaCoCo >= 80%, Python Pytest/Ruff, TypeScript/ESLint/Vitest, Vite build, Playwright E2E, Trivy scanning).
+- Verified **206 / 206** backend tests (`83.42%` line coverage), **4 / 4** PostgreSQL 16 CI/Testcontainers suites (`Flyway V1–V17`), **17 / 17** Python AI/ML tests, **8 / 8** Vitest suites, **2 / 2** Docker-backed Playwright E2E specs, and captured **28 fresh screenshots** plus brand preview banners.
+- Untracked 224 legacy test-generated PDFs from Git and removed superseded legacy screenshots.
 
 ## [v1.1.0-RC1] - Phase 8: Final System Validation, Gap Closure & Release Candidate (2026-10-18)
 ### Added

@@ -1,37 +1,40 @@
 # Contributing Guidelines
 
-Thank you for contributing to the **Project Resource Allocation & Scheduling System (PRS)**!
+Thank you for contributing to **SYNCORA — Project Resource Allocation & Scheduling System** (*Plan. Coordinate. Deliver.*)!
 
 ---
 
 ## 1. Code Standards & Architecture Guidelines
 
 1. **Deterministic Core Invariant**:
-   - All schedule calculations, date projections, CPM forward/backward passes, and float arithmetic must remain in the Java backend (`com.prs.scheduler`, `com.prs.cpm`).
-   - Do not allow AI services or frontend components to compute or guess schedule dates independently.
+   - All schedule calculations, date projections, CPM forward/backward passes, working-day calendars, and float arithmetic must remain deterministic in the Java backend (`com.prs.scheduler`, `com.prs.cpm`).
+   - Do not allow AI services or production frontend components to guess or override deterministic schedule dates without explicit user/manager confirmation.
 2. **Hard Constraints**:
-   - Any new optimization heuristic or candidate generator must validate the non-negotiable hard constraints via `CandidateValidator`:
+   - Any optimization heuristic or candidate generator must validate non-negotiable hard constraints via `CandidateValidator`:
      - Topological cycle prevention (Kahn's algorithm)
-     - Working-day precedence constraints (skipping weekends)
+     - Working-day precedence constraints across configurable weekends & organization holidays
      - Skill prerequisites matching
-     - Worker availability status (`AVAILABLE`)
+     - Worker availability status (`AVAILABLE`) and allocation capacity bounds
      - Completed task immutability
-3. **AI Security Boundary**:
-   - The Python AI service (`ai-service/`) must never be granted direct database connection strings or credentials.
-   - Spring Boot is the single source of truth for authorization and data serialization.
+3. **Multi-Tenancy & Security Boundary**:
+   - Always resolve tenant scope via `TenantAuthorizationHelper` (fail-closed) and enforce both role permissions (`@PreAuthorize`) and API key scopes (`@apiScope.has(...)`).
+   - Keep the Python AI service isolated from direct database credentials; Spring Boot enforces authorization and audit logging.
 4. **Error Handling**:
-   - Do not leak internal stack traces to REST API clients. Use `GlobalExceptionHandler` to produce sanitized, structured error payloads.
+   - Do not leak internal stack traces or secrets to REST API clients. Use `GlobalExceptionHandler` to return sanitized, structured error payloads.
 
 ---
 
 ## 2. Local Development Setup
 
-### Backend (Java 21)
+### Backend (Java 21 + Maven Wrapper)
 ```powershell
 cd backend
-$env:JAVA_HOME = "$pwd\..\jdk21\jdk-21.0.2+13"
-$env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
-..\apache-maven-3.9.6\bin\mvn.cmd spring-boot:run
+.\mvnw.cmd spring-boot:run
+```
+On macOS/Linux:
+```bash
+cd backend
+./mvnw spring-boot:run
 ```
 
 ### AI Service (Python 3.12)
@@ -41,10 +44,10 @@ $env:PYTHONPATH = "$pwd"
 uvicorn app.main:app --port 8000
 ```
 
-### Frontend (React / Vite)
+### Frontend (React 18 + TypeScript + Vite)
 ```powershell
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
@@ -52,19 +55,25 @@ npm run dev
 
 ## 3. Running Automated Tests
 
-Before submitting a Pull Request, verify that all test suites pass with zero failures:
+Before submitting a Pull Request, verify that all checks pass with zero failures:
 
 ```powershell
-# 1. Java Backend Tests (44 tests)
+# 1. Java Backend Full Verify + JaCoCo >= 80% Coverage Gate
 cd backend
-..\apache-maven-3.9.6\bin\mvn.cmd test
+.\mvnw.cmd clean verify -B
 
-# 2. Python AI Service Tests (6 tests)
-cd ../ai-service
-python -m pytest tests
+# 2. PostgreSQL 16 Mandatory CI Integration Verify (requires live PostgreSQL)
+.\mvnw.cmd test -Dsurefire.excludedGroups=none -Dtest=PostgresCiIntegrationTest
 
-# 3. Frontend Build & Type Check
-cd ../frontend
+# 3. Python AI Service Tests & Linting
+cd ..\ai-service
+ruff check app tests
+python -m pytest tests -v --tb=short
+
+# 4. Frontend Lint, Unit Tests & Production Build
+cd ..\frontend
+npm run lint
+npm test
 npm run build
 ```
 
