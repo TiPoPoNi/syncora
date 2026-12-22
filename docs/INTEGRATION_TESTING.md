@@ -33,7 +33,7 @@ The **SYNCORA (Project Resource Allocation & Scheduling System)** relies on a mu
 
 ## 2. Mathematical Scheduling & Optimization Engine Scenarios
 
-The backend Java scheduling engine is the single source of truth for all schedule and calendar calculations. All scenarios have been rigorously validated against exact manual proofs in [`Phase8AlgorithmValidationTest.java`](file:///c:/Users/rishi/OneDrive/Documents/2.Projects/Project%20Resource%20Allocation%20&%20Scheduling%20System/ProtoType/project-resource-scheduling-system/backend/src/test/java/com/prs/Phase8AlgorithmValidationTest.java):
+The backend Java scheduling engine is the single source of truth for all schedule and calendar calculations. All scenarios have been rigorously validated against exact manual proofs in [`Phase8AlgorithmValidationTest.java`](../backend/src/test/java/com/prs/Phase8AlgorithmValidationTest.java):
 
 ### Scenario A: Sequential Precedence ($A \to B \to C$)
 - **Input**:
@@ -97,7 +97,7 @@ The backend Java scheduling engine is the single source of truth for all schedul
 
 ## 3. End-to-End Business Lifecycle Validation (`Phase16ReleaseCandidateTest.java`)
 
-[`Phase16ReleaseCandidateTest.java`](file:///c:/Users/rishi/OneDrive/Documents/2.Projects/Project%20Resource%20Allocation%20&%20Scheduling%20System/ProtoType/project-resource-scheduling-system/backend/src/test/java/com/prs/Phase16ReleaseCandidateTest.java) validates the unified operation of all modules across a full project lifecycle:
+[`Phase16ReleaseCandidateTest.java`](../backend/src/test/java/com/prs/Phase16ReleaseCandidateTest.java) validates the unified operation of all modules across a full project lifecycle:
 
 ```
 Client Creation (Org A)

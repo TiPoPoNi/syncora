@@ -1,14 +1,18 @@
-name: Production CI Pipeline
+name: Syncora Production CI/CD Pipeline
 
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main, master ]
 
+permissions:
+  contents: read
+
 jobs:
-  backend-test:
-    name: Backend Build & Test (Java 21)
+  backend-unit-and-api-tests:
+    name: Backend Test & JaCoCo Coverage (Java 21)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
@@ -21,12 +25,59 @@ jobs:
           distribution: 'temurin'
           cache: 'maven'
 
-      - name: Run Backend Tests
+      - name: Run Maven Verify & JaCoCo Report
+        run: mvn clean verify -f backend/pom.xml -B
+
+      - name: Upload JaCoCo Coverage Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-jacoco-coverage
+          path: backend/target/site/jacoco/
+
+  backend-postgres-integration:
+    name: Backend PostgreSQL Integration & Flyway Verify
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: syncora_ci
+          POSTGRES_USER: syncora_ci
+          POSTGRES_PASSWORD: ci_postgres_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U syncora_ci -d syncora_ci"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'maven'
+
+      - name: Run Mandatory CI PostgreSQL 16 & Testcontainers Verification
+        env:
+          SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/syncora_ci
+          SPRING_DATASOURCE_USERNAME: syncora_ci
+          SPRING_DATASOURCE_PASSWORD: ci_postgres_password
+          APP_JWT_SECRET: U3Ryb25nQ0lQcm9kdWN0aW9uSldUS2V5V2l0aDI1NkJpdEVudHJvcHlGb3JTeW5jb3JhQ0k=
         run: |
-          mvn clean test -f backend/pom.xml
+          mvn test -Dsurefire.excludedGroups=none -Dtest=PostgresCiIntegrationTest,PostgresTestcontainersIntegrationTest -f backend/pom.xml -B
+
+      - name: Run Production-Mode Security Integration Tests
+        run: |
+          mvn test -Dtest=ProductionSecurityAndRefreshTokenTest -f backend/pom.xml -B
 
   python-ai-test:
-    name: AI Service Test (Python 3.12)
+    name: Python AI Service Tests (Python 3.12)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
@@ -36,29 +87,36 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: ai-service/requirements.txt
 
-      - name: Install Python Dependencies
+      - name: Install Python Dependencies & Ruff Linter
         run: |
           cd ai-service
           python -m pip install --upgrade pip
-          pip install -r requirements.txt pytest
+          pip install -r requirements.txt ruff
 
-      - name: Run AI Service Tests
+      - name: Lint Python AI Service (Ruff)
         run: |
-          export PYTHONPATH=$PYTHONPATH:$(pwd)/ai-service
-          pytest ai-service/tests
+          cd ai-service
+          ruff check app tests
 
-  frontend-build:
-    name: Frontend Build & Type Check (Node 20)
+      - name: Run Pytest Suite
+        run: |
+          cd ai-service
+          python -m pytest tests -v --tb=short
+
+  frontend-lint-test-build:
+    name: Frontend Typecheck, Vitest & Vite Build (Node 22)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
 
-      - name: Set up Node.js 20
+      - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
           cache-dependency-path: frontend/package-lock.json
 
@@ -67,18 +125,260 @@ jobs:
           cd frontend
           npm ci
 
-      - name: Build Frontend Application
+      - name: ESLint & TypeScript Check
         run: |
           cd frontend
-          npm run build
+          npm run lint
 
-  docker-compose-validation:
-    name: Validate Docker Compose Configurations
+      - name: Run Vitest Component & Workflow Tests
+        run: |
+          cd frontend
+          npm test
+
+      - name: Production Vite Build
+        run: |
+          cd frontend
+          VITE_API_BASE_URL=/api npm run build
+
+  e2e-full-stack:
+    name: Full-Stack Playwright E2E Verification
+    runs-on: ubuntu-latest
+    needs:
+      - backend-unit-and-api-tests
+      - python-ai-test
+      - frontend-lint-test-build
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: syncora_e2e
+          POSTGRES_USER: syncora_e2e
+          POSTGRES_PASSWORD: e2e_postgres_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U syncora_e2e -d syncora_e2e"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'maven'
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: ai-service/requirements.txt
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Start AI & Backend Services
+        env:
+          SPRING_PROFILES_ACTIVE: dev
+          SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/syncora_e2e
+          SPRING_DATASOURCE_USERNAME: syncora_e2e
+          SPRING_DATASOURCE_PASSWORD: e2e_postgres_password
+          APP_JWT_SECRET: U3Ryb25nQ0lQcm9kdWN0aW9uSldUS2V5V2l0aDI1NkJpdEVudHJvcHlGb3JTeW5jb3JhQ0k=
+          AI_INTERNAL_TOKEN: ci_e2e_internal_token
+          PYTHON_AI_SERVICE_URL: http://127.0.0.1:8000
+        run: |
+          cd ai-service
+          pip install -r requirements.txt
+          uvicorn app.main:app --host 127.0.0.1 --port 8000 &
+          cd ../backend
+          mvn spring-boot:run -Dspring-boot.run.arguments="--server.port=8080" -B &
+          for i in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:8080/actuator/health >/dev/null; then
+              echo "Backend & AI services ready"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Backend failed to start for E2E"
+          exit 1
+
+      - name: Run Playwright Chromium E2E Suite
+        env:
+          PLAYWRIGHT_BASE_URL: http://127.0.0.1:4173
+          BACKEND_URL: http://127.0.0.1:8080
+        run: |
+          cd frontend
+          npm ci
+          npx playwright install chromium --with-deps
+          VITE_API_BASE_URL=http://127.0.0.1:8080/api npm run build
+          npm run preview -- --port 4173 --host 127.0.0.1 &
+          sleep 3
+          npm run test:e2e
+
+      - name: Upload Playwright Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-report
+          path: frontend/playwright-report/
+
+  dependency-vulnerability-scan:
+    name: Dependency Vulnerability Scan (Trivy FS)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
 
-      - name: Validate Docker Compose Config
+      - name: Scan Repository Dependencies for High/Critical CVEs
+        uses: aquasecurity/trivy-action@0.29.0
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          severity: 'CRITICAL,HIGH'
+          ignore-unfixed: true
+          exit-code: '1'
+
+  docker-build-and-scan:
+    name: Docker Multi-Stage Build, Compose & Image Security Scan
+    runs-on: ubuntu-latest
+    needs:
+      - backend-unit-and-api-tests
+      - backend-postgres-integration
+      - python-ai-test
+      - frontend-lint-test-build
+      - e2e-full-stack
+      - dependency-vulnerability-scan
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Validate Dev & Prod Docker Compose Files
+        env:
+          POSTGRES_PASSWORD: ci_dummy_postgres_password
+          APP_JWT_SECRET: U3Ryb25nQ0lQcm9kdWN0aW9uSldUS2V5V2l0aDI1NkJpdEVudHJvcHlGb3JTeW5jb3JhQ0k=
+          AI_INTERNAL_TOKEN: ci_dummy_ai_token
         run: |
-          docker compose config -q
+          docker compose -f docker-compose.yml config -q
+          docker compose -f docker-compose.prod.yml config -q
+
+      - name: Build Production Docker Images
+        run: |
+          docker build -t syncora-backend:ci ./backend
+          docker build -t syncora-frontend:ci ./frontend
+          docker build -t syncora-ai:ci ./ai-service
+
+      - name: Scan Backend Container Image (Trivy)
+        uses: aquasecurity/trivy-action@0.29.0
+        with:
+          image-ref: 'syncora-backend:ci'
+          severity: 'CRITICAL,HIGH'
+          ignore-unfixed: true
+          exit-code: '1'
+
+      - name: Scan Frontend Container Image (Trivy)
+        uses: aquasecurity/trivy-action@0.29.0
+        with:
+          image-ref: 'syncora-frontend:ci'
+          severity: 'CRITICAL,HIGH'
+          ignore-unfixed: true
+          exit-code: '1'
+
+      - name: Scan AI Container Image (Trivy)
+        uses: aquasecurity/trivy-action@0.29.0
+        with:
+          image-ref: 'syncora-ai:ci'
+          severity: 'CRITICAL,HIGH'
+          ignore-unfixed: true
+          exit-code: '1'
+
+  publish-ghcr-images:
+    name: Publish Versioned Images to GHCR
+    runs-on: ubuntu-latest
+    needs: [ docker-build-and-scan ]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && vars.ENABLE_GHCR_PUBLISH == 'true'
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Version Tag
+        id: meta
+        run: |
+          OWNER_LOWER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          SHORT_SHA="${GITHUB_SHA::7}"
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_REF}" == "refs/heads/main" ]]; then TAG="latest"; fi
+          echo "owner=${OWNER_LOWER}" >> "$GITHUB_OUTPUT"
+          echo "sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and Push Backend Image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: true
+          tags: |
+            ghcr.io/${{ steps.meta.outputs.owner }}/syncora-backend:${{ steps.meta.outputs.tag }}
+            ghcr.io/${{ steps.meta.outputs.owner }}/syncora-backend:${{ steps.meta.outputs.sha }}
+
+      - name: Build and Push Frontend Image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          push: true
+          tags: |
+            ghcr.io/${{ steps.meta.outputs.owner }}/syncora-frontend:${{ steps.meta.outputs.tag }}
+            ghcr.io/${{ steps.meta.outputs.owner }}/syncora-frontend:${{ steps.meta.outputs.sha }}
+
+      - name: Build and Push AI Image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./ai-service
+          push: true
+          tags: |
+            ghcr.io/${{ steps.meta.outputs.owner }}/syncora-ai:${{ steps.meta.outputs.tag }}
+            ghcr.io/${{ steps.meta.outputs.owner }}/syncora-ai:${{ steps.meta.outputs.sha }}
+
+  deploy-production:
+    name: Deploy & Verify Production Environment
+    runs-on: ubuntu-latest
+    needs: [ publish-ghcr-images ]
+    if: github.event_name == 'push' && vars.ENABLE_PROD_DEPLOY == 'true'
+    environment: production
+    steps:
+      - name: Trigger Production Deploy Webhook
+        if: ${{ secrets.DEPLOY_HOOK_URL != '' }}
+        run: |
+          curl -fsSL -X POST "${{ secrets.DEPLOY_HOOK_URL }}"
+
+      - name: Post-Deployment Health Verification
+        if: ${{ secrets.PROD_BACKEND_HEALTH_URL != '' }}
+        run: |
+          for i in $(seq 1 12); do
+            if curl -fsS "${{ secrets.PROD_BACKEND_HEALTH_URL }}"; then
+              echo "Backend readiness probe succeeded!"
+              exit 0
+            fi
+            echo "Waiting for production readiness ($i/12)..."
+            sleep 10
+          done
+          echo "Production health check failed after 120s"
+          exit 1

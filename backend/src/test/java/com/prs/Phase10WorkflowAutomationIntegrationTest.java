@@ -50,6 +50,9 @@ public class Phase10WorkflowAutomationIntegrationTest {
     private NotificationPreferenceRepository preferenceRepository;
 
     @Autowired
+    private UserPreferenceRepository userPreferenceRepository;
+
+    @Autowired
     private ReminderDeduplicationLogRepository deduplicationLogRepository;
 
     @Autowired
@@ -107,6 +110,7 @@ public class Phase10WorkflowAutomationIntegrationTest {
         deduplicationLogRepository.deleteAll();
         outboxRepository.deleteAll();
         preferenceRepository.deleteAll();
+        userPreferenceRepository.deleteAll();
         emailService.clearHistory();
         emailService.setSimulateFailure(false);
 
@@ -277,10 +281,16 @@ public class Phase10WorkflowAutomationIntegrationTest {
     @Test
     @DisplayName("5. Mock Email Delivery & Outbox Retry Architecture")
     void testEmailDelivery_AndOutboxRetry() {
-        // Enable email for adminUser
-        NotificationPreference pref = notificationService.getOrCreatePreferences(adminUser);
-        pref.setEmailEnabled(true);
-        preferenceRepository.save(pref);
+        // Enable email for adminUser via consolidated authoritative preference model
+        NotificationPreferencesDto emailOn = NotificationPreferencesDto.builder()
+                .inAppEnabled(true)
+                .emailEnabled(true)
+                .taskAssignmentsEnabled(true)
+                .deadlineRemindersEnabled(true)
+                .delayAlertsEnabled(true)
+                .recommendationAlertsEnabled(true)
+                .build();
+        notificationService.updatePreferences(adminUser.getUsername(), emailOn);
 
         // 1. Successful email delivery
         notificationService.sendNotification(
