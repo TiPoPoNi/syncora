@@ -34,7 +34,10 @@ public class TenantFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         try {
             String path = request.getRequestURI();
-            if (path.startsWith("/api/auth") || path.startsWith("/api/health") || path.startsWith("/h2-console") || path.equals("/error")) {
+            if (path.startsWith("/api/auth") || path.startsWith("/api/health")
+                    || path.startsWith("/actuator/health") || path.equals("/actuator/info")
+                    || path.startsWith("/v3/api-docs") || path.startsWith("/swagger-ui")
+                    || path.startsWith("/h2-console") || path.equals("/error")) {
                 filterChain.doFilter(request, response);
                 return;
             }
@@ -123,6 +126,15 @@ public class TenantFilter extends OncePerRequestFilter {
                 }
             }
 
+            if (TenantContext.getMembership() != null && auth != null) {
+                var enrichedAuthorities = com.prs.security.RoleAuthorityMapper.mergeWithWorkspaceRole(
+                        auth.getAuthorities(), TenantContext.getMembership().getRole());
+                var enrichedAuth = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                        auth.getPrincipal(), auth.getCredentials(), enrichedAuthorities);
+                enrichedAuth.setDetails(auth.getDetails());
+                SecurityContextHolder.getContext().setAuthentication(enrichedAuth);
+            }
+
             filterChain.doFilter(request, response);
         } finally {
             TenantContext.clear();
@@ -133,6 +145,7 @@ public class TenantFilter extends OncePerRequestFilter {
         response.setStatus(HttpServletResponse.SC_FORBIDDEN);
         response.setContentType("application/json");
         response.setCharacterEncoding("UTF-8");
-        response.getWriter().write(String.format("{\"status\":403,\"error\":\"Forbidden\",\"message\":\"%s\"}", message));
+        String safeMessage = message == null ? "Forbidden" : message.replace("\\", "\\\\").replace("\"", "\\\"");
+        response.getWriter().write(String.format("{\"status\":403,\"error\":\"Forbidden\",\"message\":\"%s\"}", safeMessage));
     }
 }

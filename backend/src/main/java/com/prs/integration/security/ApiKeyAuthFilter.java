@@ -46,7 +46,6 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
 
                 List<SimpleGrantedAuthority> authorities = new ArrayList<>();
                 authorities.add(new SimpleGrantedAuthority("ROLE_API_CLIENT"));
-                authorities.add(new SimpleGrantedAuthority("ROLE_ORGANIZATION_ADMIN")); // Scoped API client has admin rights within granted scopes
 
                 if (apiKey.getScopes() != null) {
                     Arrays.stream(apiKey.getScopes().split(","))

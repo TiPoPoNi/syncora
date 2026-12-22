@@ -3,13 +3,12 @@ package com.prs.security;
 import com.prs.entity.User;
 import com.prs.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
 
-import java.util.Collections;
+import java.time.LocalDateTime;
 
 @Service
 @RequiredArgsConstructor
@@ -22,10 +21,16 @@ public class UserDetailsServiceImpl implements UserDetailsService {
         User user = userRepository.findByUsernameIgnoreCase(username)
                 .orElseThrow(() -> new UsernameNotFoundException("User Not Found with username: " + username));
 
-        return new org.springframework.security.core.userdetails.User(
-                user.getUsername(),
-                user.getPassword(),
-                Collections.singletonList(new SimpleGrantedAuthority("ROLE_" + user.getRole().name()))
-        );
+        boolean disabled = "SUSPENDED".equalsIgnoreCase(user.getAccountStatus())
+                || "PENDING_ACTIVATION".equalsIgnoreCase(user.getAccountStatus());
+        boolean locked = user.getLockedUntil() != null && user.getLockedUntil().isAfter(LocalDateTime.now());
+
+        return org.springframework.security.core.userdetails.User.builder()
+                .username(user.getUsername())
+                .password(user.getPassword())
+                .authorities(RoleAuthorityMapper.expandRoleAuthorities(user.getRole().name()))
+                .disabled(disabled)
+                .accountLocked(locked)
+                .build();
     }
 }

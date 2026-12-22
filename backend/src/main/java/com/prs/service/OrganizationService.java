@@ -3,12 +3,18 @@ package com.prs.service;
 import com.prs.dto.*;
 import com.prs.entity.*;
 import com.prs.repository.*;
+import com.prs.security.RefreshTokenService;
 import com.prs.tenant.TenantAccessDeniedException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -18,12 +24,19 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class OrganizationService {
 
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+
     private final OrganizationRepository organizationRepository;
     private final OrganizationMembershipRepository membershipRepository;
     private final UserRepository userRepository;
     private final ProjectRepository projectRepository;
     private final WorkerRepository workerRepository;
     private final PasswordEncoder passwordEncoder;
+    private final EmailService emailService;
+    private final RefreshTokenService refreshTokenService;
+
+    @Value("${app.auth.dev-mode:true}")
+    private boolean devMode = true;
 
     public static final Set<String> ALLOWED_ORG_ROLES = Set.of(
             "ORGANIZATION_OWNER", "ORGANIZATION_ADMIN", "PROJECT_MANAGER", "CLIENT", "WORKER", "VENDOR");
@@ -308,7 +321,7 @@ public class OrganizationService {
             employeeId = generateNextEmployeeId(org);
         }
 
-        String invitationToken = UUID.randomUUID().toString().replace("-", "");
+        String rawInvitationToken = generateInvitationToken();
 
         OrganizationMembership membership = new OrganizationMembership();
         membership.setUser(targetUser);
@@ -316,9 +329,9 @@ public class OrganizationService {
         membership.setRole(role);
         membership.setStatus("ACTIVE");
         membership.setEmployeeId(employeeId);
-        membership.setInvitationToken(invitationToken);
+        membership.setInvitationToken(sha256Hex(rawInvitationToken));
         membership.setInvitationStatus("PENDING");
-        membership.setInvitationExpiresAt(LocalDateTime.now().plusDays(7));
+        membership.setInvitationExpiresAt(LocalDateTime.now().plusHours(48));
 
         OrganizationMembership saved = membershipRepository.save(membership);
 
@@ -337,7 +350,14 @@ public class OrganizationService {
             });
         }
 
-        return mapToMemberDto(saved);
+        emailService.sendEmail(
+                targetEmail,
+                "SYNCORA — Workspace Invitation to " + org.getName(),
+                "Hello " + (targetUser.getFullName() != null ? targetUser.getFullName() : targetUser.getUsername())
+                        + ",\n\nYou have been invited to join " + org.getName() + " (" + employeeId + ") as " + role
+                        + ".\nActivate your account within 48 hours using: /activate?token=" + rawInvitationToken);
+
+        return mapToMemberDto(saved, devMode ? rawInvitationToken : null);
     }
 
     @Transactional
@@ -361,12 +381,19 @@ public class OrganizationService {
             throw new IllegalStateException("Account is already activated. Invitation cannot be resent.");
         }
 
-        String newToken = UUID.randomUUID().toString().replace("-", "");
-        membership.setInvitationToken(newToken);
+        String rawToken = generateInvitationToken();
+        membership.setInvitationToken(sha256Hex(rawToken));
         membership.setInvitationStatus("PENDING");
-        membership.setInvitationExpiresAt(LocalDateTime.now().plusDays(7));
+        membership.setInvitationExpiresAt(LocalDateTime.now().plusHours(48));
 
-        return mapToMemberDto(membershipRepository.save(membership));
+        OrganizationMembership saved = membershipRepository.save(membership);
+        if (saved.getUser() != null && saved.getUser().getEmail() != null) {
+            emailService.sendEmail(
+                    saved.getUser().getEmail(),
+                    "SYNCORA — Workspace Invitation Reminder for " + org.getName(),
+                    "Use this single-use link within 48 hours to activate your account: /activate?token=" + rawToken);
+        }
+        return mapToMemberDto(saved, devMode ? rawToken : null);
     }
 
     @Transactional
@@ -518,6 +545,12 @@ public class OrganizationService {
                 }
             }
             membership.setStatus(newStatus);
+            if ("SUSPENDED".equals(newStatus) && membership.getUser() != null) {
+                User memberUser = membership.getUser();
+                memberUser.setTokenVersion((memberUser.getTokenVersion() != null ? memberUser.getTokenVersion() : 0) + 1);
+                userRepository.save(memberUser);
+                refreshTokenService.revokeAllForUser(memberUser.getId());
+            }
         }
 
         return mapToMemberDto(membershipRepository.save(membership));
@@ -598,6 +631,8 @@ public class OrganizationService {
             return Role.CLIENT;
         } else if ("VENDOR".equalsIgnoreCase(orgRole)) {
             return Role.VENDOR;
+        } else if ("TEAM_MEMBER".equalsIgnoreCase(orgRole)) {
+            return Role.TEAM_MEMBER;
         }
         return Role.WORKER;
     }
@@ -620,6 +655,10 @@ public class OrganizationService {
     }
 
     private OrganizationMemberDto mapToMemberDto(OrganizationMembership m) {
+        return mapToMemberDto(m, null);
+    }
+
+    private OrganizationMemberDto mapToMemberDto(OrganizationMembership m, String rawInvitationToken) {
         return OrganizationMemberDto.builder()
                 .id(m.getId())
                 .userId(m.getUser().getId())
@@ -636,8 +675,24 @@ public class OrganizationService {
                 .activatedAt(
                         m.getActivatedAt() != null ? m.getActivatedAt().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
                                 : null)
-                .activationLink(m.getInvitationToken() != null ? "/activate?token=" + m.getInvitationToken() : null)
+                .activationLink(devMode && rawInvitationToken != null ? "/activate?token=" + rawInvitationToken : null)
                 .joinedAt(m.getCreatedAt() != null ? m.getCreatedAt().format(DateTimeFormatter.ISO_LOCAL_DATE) : null)
                 .build();
+    }
+
+    private String generateInvitationToken() {
+        byte[] bytes = new byte[24];
+        SECURE_RANDOM.nextBytes(bytes);
+        return HexFormat.of().formatHex(bytes);
+    }
+
+    private String sha256Hex(String value) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(value.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
     }
 }

@@ -47,7 +47,10 @@ public class User {
 
     @Column(name = "locked_until")
     private LocalDateTime lockedUntil;
-    
+
+    @Column(name = "token_version")
+    private Integer tokenVersion = 0;
+
     @Column(name = "created_at")
     private LocalDateTime createdAt;
     
@@ -60,6 +63,7 @@ public class User {
         updatedAt = LocalDateTime.now();
         if (accountStatus == null) accountStatus = "ACTIVE";
         if (failedLoginAttempts == null) failedLoginAttempts = 0;
+        if (tokenVersion == null) tokenVersion = 0;
     }
 
     @PreUpdate

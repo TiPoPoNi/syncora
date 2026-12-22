@@ -5,7 +5,10 @@ import com.prs.entity.*;
 import com.prs.repository.*;
 import com.prs.security.JwtUtil;
 import com.prs.security.PasswordPolicyValidator;
+import com.prs.security.RefreshTokenService;
 import com.prs.service.EmailService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -40,6 +43,7 @@ public class AuthController {
     private final PasswordEncoder passwordEncoder;
     private final PasswordPolicyValidator passwordPolicyValidator;
     private final EmailService emailService;
+    private final RefreshTokenService refreshTokenService;
 
     @Value("${app.auth.dev-mode:true}")
     private boolean devMode;
@@ -64,7 +68,7 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<?> createAuthenticationToken(@RequestBody AuthRequest authRequest) {
+    public ResponseEntity<?> createAuthenticationToken(@RequestBody AuthRequest authRequest, HttpServletRequest httpRequest) {
         try {
             String identifier = authRequest.getUsername();
             if (identifier == null || identifier.isBlank()) {
@@ -196,46 +200,25 @@ public class AuthController {
 
             // 6. Generate JWT and issue response
             final UserDetails userDetails = userDetailsService.loadUserByUsername(user.getUsername());
-            final String jwt = jwtUtil.generateToken(userDetails);
+            final String jwt = jwtUtil.generateToken(userDetails, user.getTokenVersion() != null ? user.getTokenVersion() : 0);
 
-            List<UserMembershipSummaryDto> membershipSummaries = memberships.stream().map(m ->
-                    UserMembershipSummaryDto.builder()
-                            .organizationId(m.getOrganization().getId())
-                            .organizationName(m.getOrganization().getName())
-                            .organizationSlug(m.getOrganization().getSlug())
-                            .organizationCode(m.getOrganization().getOrgCode())
-                            .role(m.getRole())
-                            .status(m.getStatus())
-                            .employeeId(m.getEmployeeId())
-                            .build()
-            ).collect(Collectors.toList());
-
-            String userRole = primaryMem != null ? primaryMem.getRole() : user.getRole().name();
-
-            AuthResponse response = AuthResponse.builder()
-                    .token(jwt)
-                    .username(user.getUsername())
-                    .email(user.getEmail())
-                    .role(user.getRole().name())
-                    .userRole(userRole)
-                    .organizationId(primaryMem != null ? primaryMem.getOrganization().getId() : null)
-                    .organizationName(primaryMem != null ? primaryMem.getOrganization().getName() : null)
-                    .organizationSlug(primaryMem != null ? primaryMem.getOrganization().getSlug() : null)
-                    .organizationCode(primaryMem != null ? primaryMem.getOrganization().getOrgCode() : null)
-                    .employeeId(primaryMem != null ? primaryMem.getEmployeeId() : null)
-                    .memberships(membershipSummaries)
-                    .build();
+            String refreshToken = refreshTokenService.issueRefreshToken(
+                    user,
+                    primaryMem != null ? primaryMem.getOrganization().getId() : null,
+                    resolveClientIp(httpRequest)
+            );
+            AuthResponse response = buildAuthResponse(user, jwt, refreshToken, primaryMem, memberships);
 
             return ResponseEntity.ok(response);
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                    .body(Map.of("message", "Authentication Failed: " + e.getMessage()));
+                    .body(Map.of("message", "Authentication Failed: Invalid credentials or account is unavailable."));
         }
     }
 
     @PostMapping("/register-organization")
     @Transactional
-    public ResponseEntity<?> registerOrganization(@RequestBody RegisterOrganizationRequest req) {
+    public ResponseEntity<?> registerOrganization(@RequestBody RegisterOrganizationRequest req, HttpServletRequest httpRequest) {
         try {
             if (req.getOrganizationName() == null || req.getOrganizationName().trim().isEmpty()) {
                 return ResponseEntity.badRequest().body(Map.of("message", "Organization name is required."));
@@ -329,12 +312,17 @@ public class AuthController {
             w.setStatus(WorkerStatus.AVAILABLE);
             workerRepository.save(w);
 
-            // 5. Generate JWT and issue response
+            // 5. Generate JWT and refresh token, then issue response
             final UserDetails userDetails = userDetailsService.loadUserByUsername(savedOwner.getUsername());
-            final String jwt = jwtUtil.generateToken(userDetails);
+            final String jwt = jwtUtil.generateToken(userDetails, savedOwner.getTokenVersion() != null ? savedOwner.getTokenVersion() : 0);
+            final String refreshToken = refreshTokenService.issueRefreshToken(savedOwner, savedOrg.getId(), resolveClientIp(httpRequest));
 
             AuthResponse response = AuthResponse.builder()
                     .token(jwt)
+                    .refreshToken(refreshToken)
+                    .tokenType("Bearer")
+                    .expiresIn(jwtUtil.getExpirationSeconds())
+                    .refreshExpiresIn(refreshTokenService.getRefreshExpirationSeconds())
                     .username(savedOwner.getUsername())
                     .email(savedOwner.getEmail())
                     .role(savedOwner.getRole().name())
@@ -371,7 +359,10 @@ public class AuthController {
             return ResponseEntity.badRequest().body(Map.of("valid", false, "message", "Token is required."));
         }
 
-        Optional<OrganizationMembership> memOpt = membershipRepository.findByInvitationToken(token.trim());
+        String rawToken = token.trim();
+        String tokenHash = hashToken(rawToken);
+        Optional<OrganizationMembership> memOpt = membershipRepository.findByInvitationToken(tokenHash)
+                .or(() -> membershipRepository.findByInvitationToken(rawToken));
         if (memOpt.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("valid", false, "message", "Invalid or expired invitation token."));
         }
@@ -398,12 +389,15 @@ public class AuthController {
 
     @PostMapping("/activate")
     @Transactional
-    public ResponseEntity<?> activateAccount(@RequestBody ActivateAccountRequest req) {
+    public ResponseEntity<?> activateAccount(@RequestBody ActivateAccountRequest req, HttpServletRequest httpRequest) {
         if (req.getToken() == null || req.getToken().isBlank()) {
             return ResponseEntity.badRequest().body(Map.of("message", "Activation token is required."));
         }
 
-        Optional<OrganizationMembership> memOpt = membershipRepository.findByInvitationToken(req.getToken().trim());
+        String rawToken = req.getToken().trim();
+        String tokenHash = hashToken(rawToken);
+        Optional<OrganizationMembership> memOpt = membershipRepository.findByInvitationToken(tokenHash)
+                .or(() -> membershipRepository.findByInvitationToken(rawToken));
         if (memOpt.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("message", "Invalid or expired activation token."));
         }
@@ -442,35 +436,102 @@ public class AuthController {
             });
         }
 
-        // Issue JWT and login immediately
+        // Issue JWT + refresh token and login immediately
         final UserDetails userDetails = userDetailsService.loadUserByUsername(user.getUsername());
-        final String jwt = jwtUtil.generateToken(userDetails);
+        final String jwt = jwtUtil.generateToken(userDetails, user.getTokenVersion() != null ? user.getTokenVersion() : 0);
+        final String refreshToken = refreshTokenService.issueRefreshToken(user, mem.getOrganization().getId(), resolveClientIp(httpRequest));
+        AuthResponse response = buildAuthResponse(user, jwt, refreshToken, mem, List.of(mem));
 
-        AuthResponse response = AuthResponse.builder()
+        return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/refresh")
+    public ResponseEntity<?> refreshSession(@Valid @RequestBody RefreshTokenRequest req, HttpServletRequest httpRequest) {
+        try {
+            RefreshTokenService.IssuedRefreshToken rotated = refreshTokenService.rotateRefreshToken(
+                    req.getRefreshToken(), resolveClientIp(httpRequest));
+            User user = rotated.entity().getUser();
+            UserDetails userDetails = userDetailsService.loadUserByUsername(user.getUsername());
+            String accessJwt = jwtUtil.generateToken(userDetails, user.getTokenVersion() != null ? user.getTokenVersion() : 0);
+
+            List<OrganizationMembership> activeMems = membershipRepository.findByUserId(user.getId()).stream()
+                    .filter(m -> "ACTIVE".equalsIgnoreCase(m.getStatus()) && "ACTIVE".equalsIgnoreCase(m.getOrganization().getStatus()))
+                    .collect(Collectors.toList());
+            OrganizationMembership primaryMem = activeMems.stream()
+                    .filter(m -> rotated.entity().getOrganizationId() == null || m.getOrganization().getId().equals(rotated.entity().getOrganizationId()))
+                    .findFirst()
+                    .orElse(activeMems.isEmpty() ? null : activeMems.get(0));
+
+            return ResponseEntity.ok(buildAuthResponse(user, accessJwt, rotated.rawToken(), primaryMem, activeMems));
+        } catch (org.springframework.security.authentication.BadCredentialsException e) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("status", 401, "error", "Unauthorized", "message", e.getMessage()));
+        }
+    }
+
+    @PostMapping("/logout")
+    @Transactional
+    public ResponseEntity<Map<String, Object>> logout(
+            @RequestBody(required = false) LogoutRequest req,
+            Authentication authentication) {
+        if (req != null && req.getRefreshToken() != null && !req.getRefreshToken().isBlank()) {
+            refreshTokenService.revokeToken(req.getRefreshToken());
+        }
+        if (req != null && Boolean.TRUE.equals(req.getAllDevices()) && authentication != null) {
+            userRepository.findByUsernameIgnoreCase(authentication.getName()).ifPresent(u -> {
+                u.setTokenVersion((u.getTokenVersion() != null ? u.getTokenVersion() : 0) + 1);
+                userRepository.save(u);
+                refreshTokenService.revokeAllForUser(u.getId());
+            });
+        }
+        return ResponseEntity.ok(Map.of("message", "Logged out successfully."));
+    }
+
+    private AuthResponse buildAuthResponse(
+            User user,
+            String jwt,
+            String refreshToken,
+            OrganizationMembership primaryMem,
+            List<OrganizationMembership> activeMems) {
+        List<UserMembershipSummaryDto> membershipSummaries = activeMems.stream().map(m ->
+                UserMembershipSummaryDto.builder()
+                        .organizationId(m.getOrganization().getId())
+                        .organizationName(m.getOrganization().getName())
+                        .organizationSlug(m.getOrganization().getSlug())
+                        .organizationCode(m.getOrganization().getOrgCode())
+                        .role(m.getRole())
+                        .status(m.getStatus())
+                        .employeeId(m.getEmployeeId())
+                        .build()
+        ).collect(Collectors.toList());
+
+        String userRole = primaryMem != null ? primaryMem.getRole() : user.getRole().name();
+        return AuthResponse.builder()
                 .token(jwt)
+                .refreshToken(refreshToken)
+                .tokenType("Bearer")
+                .expiresIn(jwtUtil.getExpirationSeconds())
+                .refreshExpiresIn(refreshTokenService.getRefreshExpirationSeconds())
                 .username(user.getUsername())
                 .email(user.getEmail())
                 .role(user.getRole().name())
-                .userRole(mem.getRole())
-                .organizationId(mem.getOrganization().getId())
-                .organizationName(mem.getOrganization().getName())
-                .organizationSlug(mem.getOrganization().getSlug())
-                .organizationCode(mem.getOrganization().getOrgCode())
-                .employeeId(mem.getEmployeeId())
-                .memberships(List.of(
-                        UserMembershipSummaryDto.builder()
-                                .organizationId(mem.getOrganization().getId())
-                                .organizationName(mem.getOrganization().getName())
-                                .organizationSlug(mem.getOrganization().getSlug())
-                                .organizationCode(mem.getOrganization().getOrgCode())
-                                .role(mem.getRole())
-                                .status(mem.getStatus())
-                                .employeeId(mem.getEmployeeId())
-                                .build()
-                ))
+                .userRole(userRole)
+                .organizationId(primaryMem != null ? primaryMem.getOrganization().getId() : null)
+                .organizationName(primaryMem != null ? primaryMem.getOrganization().getName() : null)
+                .organizationSlug(primaryMem != null ? primaryMem.getOrganization().getSlug() : null)
+                .organizationCode(primaryMem != null ? primaryMem.getOrganization().getOrgCode() : null)
+                .employeeId(primaryMem != null ? primaryMem.getEmployeeId() : null)
+                .memberships(membershipSummaries)
                 .build();
+    }
 
-        return ResponseEntity.ok(response);
+    private String resolveClientIp(HttpServletRequest request) {
+        if (request == null) return "unknown";
+        String forwarded = request.getHeader("X-Forwarded-For");
+        if (forwarded != null && !forwarded.isBlank()) {
+            return forwarded.split(",")[0].trim();
+        }
+        return request.getRemoteAddr() != null ? request.getRemoteAddr() : "unknown";
     }
 
     @PostMapping("/password-reset/request")
@@ -591,13 +652,15 @@ public class AuthController {
             return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
         }
 
-        // Securely update password and atomically invalidate reset token
+        // Securely update password, invalidate all existing sessions & atomically clear reset token
         user.setPassword(passwordEncoder.encode(req.getNewPassword()));
         user.setPasswordResetToken(null);
         user.setPasswordResetExpiresAt(null);
         user.setFailedLoginAttempts(0);
         user.setLockedUntil(null);
+        user.setTokenVersion((user.getTokenVersion() != null ? user.getTokenVersion() : 0) + 1);
         userRepository.save(user);
+        refreshTokenService.revokeAllForUser(user.getId());
 
         return ResponseEntity.ok(Map.of("message", "Password has been reset successfully. You can now sign in with your new password."));
     }
@@ -624,8 +687,10 @@ public class AuthController {
         }
 
         user.setPassword(passwordEncoder.encode(req.getNewPassword()));
+        user.setTokenVersion((user.getTokenVersion() != null ? user.getTokenVersion() : 0) + 1);
         userRepository.save(user);
+        refreshTokenService.revokeAllForUser(user.getId());
 
-        return ResponseEntity.ok(Map.of("message", "Password changed successfully."));
+        return ResponseEntity.ok(Map.of("message", "Password changed successfully. Active sessions have been invalidated."));
     }
 }

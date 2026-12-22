@@ -31,6 +31,15 @@ public class Organization {
     @Column(name = "employee_id_counter")
     private Integer employeeIdCounter = 0;
 
+    @Column(name = "weekend_days", length = 64)
+    private String weekendDays = "SATURDAY,SUNDAY";
+
+    @Column(name = "daily_working_hours")
+    private Integer dailyWorkingHours = 8;
+
+    @Column(name = "time_zone", length = 64)
+    private String timeZone = "Asia/Kolkata";
+
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 
