@@ -1,39 +1,88 @@
+import hmac
 import logging
-from fastapi import FastAPI
+from contextlib import asynccontextmanager
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from .api.routes import router
-from .api.ml_routes import router as ml_router
+from fastapi.responses import JSONResponse
 from .config import settings
+from .api.routes import router as assistant_router
+from .api.ml_routes import router as ml_router
+from .ml.ml_service import ml_service
 
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+    format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
 )
-logger = logging.getLogger("prs-ai-service")
+logger = logging.getLogger("syncora.ai")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    logger.info("Initializing SYNCORA AI Service (provider=%s, env=%s)", settings.llm_provider, settings.environment)
+    ml_service.preload()
+    yield
+    logger.info("Shutting down SYNCORA AI Service cleanly")
+
 
 app = FastAPI(
-    title=settings.service_name,
-    version=settings.version,
-    description="Grounded AI Intelligence Layer for SYNCORA (Project Resource Allocation & Scheduling System)"
+    title=settings.app_name,
+    version=settings.app_version,
+    description="Deterministic Project-Context Reasoning, What-If Scenario Explanation, and Delay-Risk ML Microservice",
+    lifespan=lifespan,
 )
-
-cors_origins = [o.strip() for o in settings.cors_allowed_origins.split(",") if o.strip()]
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=cors_origins if cors_origins else ["http://localhost:5173", "http://localhost:8080"],
-    allow_credentials=True,
+    allow_origins=settings.allowed_origins,
+    allow_credentials=False,
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["*"],
+    allow_headers=["Content-Type", "X-AI-Internal-Token"],
 )
 
-app.include_router(router)
+
+@app.middleware("http")
+async def internal_service_auth_and_error_boundary(request: Request, call_next):
+    path = request.url.path
+    # Enforce shared internal token on protected AI/ML routes when configured in production
+    expected_token = settings.internal_token.strip()
+    if expected_token and (path.startswith("/api/") or path.startswith("/ml/")):
+        supplied = request.headers.get("X-AI-Internal-Token", "")
+        if not hmac.compare_digest(supplied, expected_token):
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Unauthorized: missing or invalid internal AI service token."},
+            )
+    try:
+        return await call_next(request)
+    except Exception:
+        logger.exception("Unhandled exception while serving %s %s", request.method, path)
+        return JSONResponse(
+            status_code=500,
+            content={"detail": "Internal AI service error. Check server logs."},
+        )
+
+
+app.include_router(assistant_router)
 app.include_router(ml_router)
 
-@app.on_event("startup")
-async def startup_event():
-    logger.info(f"Starting {settings.service_name} on port {settings.port} (Provider: {settings.llm_provider})")
 
-if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run("app.main:app", host=settings.host, port=settings.port, reload=True)
+@app.get("/health", tags=["System"])
+def health_check():
+    ml_status = ml_service.get_status()
+    return {
+        "status": "healthy",
+        "service": "ai-service",
+        "version": settings.app_version,
+        "provider": settings.llm_provider,
+        "ml_model_loaded": ml_status.get("model_artifact_present", False),
+    }
+
+
+@app.get("/ready", tags=["System"])
+def readiness_check():
+    ml_status = ml_service.get_status()
+    return {
+        "ready": True,
+        "provider": settings.llm_provider,
+        "ml_model_loaded": ml_status.get("model_artifact_present", False),
+    }

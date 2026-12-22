@@ -23,8 +23,12 @@ public class TaskDelayRiskDto {
     private Boolean isOnCriticalPath;
 
     // ML Advisory Layer
-    private String mlPredictionStatus; // "NOT_READY", "EVALUATION", "ENABLED"
+    private String mlPredictionStatus; // "NOT_READY", "EVALUATED", "ENABLED"
     private Double delayRiskScore;     // Probability estimate (0.0 - 1.0) if evaluated
+    private Double predictedDurationDays;
+    private Double predictedScheduleDeviationDays;
+    private Double resourceOverloadRisk;
+    private Double projectCompletionRisk;
     private String riskLevel;          // "LOW", "MEDIUM", "HIGH", "UNASSESSED"
     private String modelVersion;
     private List<String> contributingFactors;

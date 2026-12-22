@@ -1,4 +1,5 @@
 import json
+import logging
 import httpx
 from .base import BaseLLMProvider
 from .mock_provider import MockLLMProvider
@@ -6,71 +7,117 @@ from ..schemas.assistant import AssistantChatRequest, AssistantChatResponse
 from ..schemas.scenario import ScenarioExplanationRequest, ScenarioExplanationResponse
 from ..config import settings
 
+logger = logging.getLogger("syncora.ai.openai")
+
+
 class OpenAIProvider(BaseLLMProvider):
     """
-    OpenAI-compatible LLM provider.
-    Falls back gracefully to MockLLMProvider if API key is not configured or network error occurs.
+    Production-hardened OpenAI adapter with strict timeouts, grounded read-only
+    advisory guardrails, and automatic deterministic fallback on upstream errors.
     """
-    def __init__(self, api_key: str):
+
+    def __init__(self, api_key: str, model: str = "gpt-4o-mini"):
         self.api_key = api_key
-        self.fallback = MockLLMProvider()
+        self.model = model
+        self.fallback_provider = MockLLMProvider()
 
     async def generate_chat_response(self, request: AssistantChatRequest) -> AssistantChatResponse:
         if not self.api_key:
-            return await self.fallback.generate_chat_response(request)
+            return await self.fallback_provider.generate_chat_response(request)
 
-        # Grounded system prompt
-        ctx_json = request.projectContext.model_dump_json(indent=2)
         system_prompt = (
-            "You are the authoritative Project Management AI Assistant for SYNCORA (Project Resource Allocation & Scheduling System). "
-            "You MUST ground all your answers strictly in the verified Project Context provided below. "
-            "Never invent dates, durations, tasks, workers, or algorithms. "
-            "If information is missing, explicitly state what is unavailable.\n\n"
-            f"VERIFIED PROJECT CONTEXT:\n{ctx_json}"
+            "You are SYNCORA AI, an engineering project analytics assistant. "
+            "Use strictly ONLY facts present in the supplied ProjectContext JSON. "
+            "Never fabricate task IDs, dates, or resources. "
+            "Remember that your advice is strictly read-only: you cannot approve budgets, bypass RBAC, or override schedules."
         )
-
-        messages = [{"role": "system", "content": system_prompt}]
-        for msg in request.conversationHistory[-4:]:
-            messages.append({"role": msg.role, "content": msg.content})
-        messages.append({"role": "user", "content": request.userMessage})
+        user_payload = json.dumps(
+            {
+                "question": request.userMessage,
+                "projectContext": request.projectContext.model_dump(),
+            },
+            default=str,
+        )
 
         try:
             async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
-                res = await client.post(
+                response = await client.post(
                     "https://api.openai.com/v1/chat/completions",
-                    headers={
-                        "Authorization": f"Bearer {self.api_key}",
-                        "Content-Type": "application/json"
-                    },
+                    headers={"Authorization": f"Bearer {self.api_key}"},
                     json={
-                        "model": "gpt-4o-mini",
-                        "messages": messages,
-                        "temperature": 0.2
-                    }
+                        "model": self.model,
+                        "messages": [
+                            {"role": "system", "content": system_prompt},
+                            {"role": "user", "content": user_payload},
+                        ],
+                        "temperature": 0.2,
+                    },
                 )
-                if res.status_code == 200:
-                    data = res.json()
-                    answer = data["choices"][0]["message"]["content"]
-                    return AssistantChatResponse(
-                        answer=answer,
-                        citations=[f"OpenAI GPT-4o-mini", f"Project Context: {request.projectContext.projectName}"],
-                        relevantTaskIds=[],
-                        hypothetical=False,
-                        dataSnapshotVersion=request.projectContext.snapshotTimestamp or "v1.0",
-                        status="SUCCESS"
-                    )
-                else:
-                    # Fallback on non-200
-                    return await self.fallback.generate_chat_response(request)
-        except Exception:
-            return await self.fallback.generate_chat_response(request)
+                response.raise_for_status()
+                content = response.json()["choices"][0]["message"]["content"]
+                return AssistantChatResponse(
+                    answer=content,
+                    citations=[f"OpenAI ({self.model}) + Verified ProjectContext #{request.projectContext.projectId}"],
+                    relevantTaskIds=[],
+                    hypothetical=False,
+                    dataSnapshotVersion=request.projectContext.snapshotTimestamp,
+                    status="SUCCESS",
+                )
+        except Exception as exc:
+            logger.warning("OpenAI chat failed (%s); falling back to deterministic reasoning provider.", exc)
+            fallback = await self.fallback_provider.generate_chat_response(request)
+            fallback.status = "FALLBACK_LOCAL"
+            return fallback
 
     async def generate_scenario_explanation(self, request: ScenarioExplanationRequest) -> ScenarioExplanationResponse:
-        # Simulations are calculated by Java scheduling engine; use deterministic grounded explanation
-        return await self.fallback.generate_scenario_explanation(request)
+        if not self.api_key:
+            return await self.fallback_provider.generate_scenario_explanation(request)
+
+        system_prompt = (
+            "You are SYNCORA AI explaining a deterministic What-If schedule simulation. "
+            "Cite exact dates and working day shifts from simulationResult. Do not alter numbers."
+        )
+        payload = json.dumps(
+            {
+                "scenario": request.scenarioParameters.model_dump(),
+                "simulationResult": request.simulationResult.model_dump(),
+            },
+            default=str,
+        )
+
+        try:
+            async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
+                response = await client.post(
+                    "https://api.openai.com/v1/chat/completions",
+                    headers={"Authorization": f"Bearer {self.api_key}"},
+                    json={
+                        "model": self.model,
+                        "messages": [
+                            {"role": "system", "content": system_prompt},
+                            {"role": "user", "content": payload},
+                        ],
+                        "temperature": 0.2,
+                    },
+                )
+                response.raise_for_status()
+                content = response.json()["choices"][0]["message"]["content"]
+                return ScenarioExplanationResponse(
+                    explanation=content,
+                    impactSummary=f"Forecast shifts {request.simulationResult.originalForecast} -> {request.simulationResult.simulatedForecast}",
+                    risksAndAssumptions=[
+                        "Simulation is strictly hypothetical and advisory; active database records were not modified.",
+                    ],
+                    recommendedNextStep="Review impact with authorized Project Manager before committing schedule changes.",
+                    citations=[f"OpenAI ({self.model}) + Java SchedulingEngine"],
+                    status="SUCCESS",
+                )
+        except Exception as exc:
+            logger.warning("OpenAI scenario explanation failed (%s); using deterministic explanation.", exc)
+            return await self.fallback_provider.generate_scenario_explanation(request)
+
 
 def get_llm_provider() -> BaseLLMProvider:
-    provider_name = settings.llm_provider.lower()
-    if provider_name == "openai" and settings.openai_api_key:
-        return OpenAIProvider(settings.openai_api_key)
+    if settings.llm_provider.lower() == "openai" and settings.openai_api_key:
+        return OpenAIProvider(api_key=settings.openai_api_key, model=settings.openai_model)
     return MockLLMProvider()
+

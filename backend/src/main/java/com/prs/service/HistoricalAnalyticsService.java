@@ -1,5 +1,6 @@
 package com.prs.service;
 
+import com.prs.ai.AiServiceClient;
 import com.prs.cpm.CriticalPathResult;
 import com.prs.cpm.CriticalPathService;
 import com.prs.dto.CompleteTaskRequest;
@@ -7,9 +8,13 @@ import com.prs.dto.HistoricalOutcomesDto;
 import com.prs.dto.TaskDelayRiskDto;
 import com.prs.entity.*;
 import com.prs.repository.*;
+import com.prs.scheduler.ConflictDetector;
+import com.prs.scheduler.ResourceConflict;
 import com.prs.scheduler.WorkingDayCalculator;
+import com.prs.tenant.TenantAuthorizationHelper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,8 +39,14 @@ public class HistoricalAnalyticsService {
     private final CriticalPathService criticalPathService;
     private final NotificationService notificationService;
     private final DeliverableManagementService deliverableManagementService;
+    private final AiServiceClient aiServiceClient;
+    private final ConflictDetector conflictDetector;
+    private final TenantAuthorizationHelper tenantAuthorizationHelper;
 
     public static final int MIN_REQUIRED_TRAINING_SAMPLES = 100;
+
+    @Value("${app.ml.min-training-samples:100}")
+    private int minRequiredTrainingSamples = MIN_REQUIRED_TRAINING_SAMPLES;
 
     /**
      * Mark a task completed, computing actual working-day duration and archiving immutable outcome.
@@ -210,6 +221,73 @@ public class HistoricalAnalyticsService {
                 .build();
     }
 
+    @Transactional
+    public Map<String, Object> triggerMlTraining(String modelType, boolean retrain) {
+        Optional<Long> tenantOpt = tenantAuthorizationHelper.resolveAuthorizedTenantId();
+        List<TaskOutcomeRecord> records = tenantOpt
+                .map(outcomeRepository::findByProjectOrganizationId)
+                .orElseGet(outcomeRepository::findAll);
+
+        if (records.size() < 5) {
+            return Map.of(
+                    "status", "NOT_READY",
+                    "sampleCount", records.size(),
+                    "minSamplesRequired", minRequiredTrainingSamples,
+                    "message", "At least 5 recorded TaskOutcomeRecord rows are required before model pipeline execution."
+            );
+        }
+
+        List<Map<String, Object>> trainingSamples = records.stream()
+                .sorted(Comparator.comparing(TaskOutcomeRecord::getRecordedAt, Comparator.nullsLast(Comparator.naturalOrder())))
+                .map(r -> {
+                    Task t = r.getTask();
+                    List<TaskAssignment> assigns = t != null ? assignmentRepository.findByTaskId(t.getId()) : Collections.emptyList();
+                    boolean vendorInvolved = assigns.stream().anyMatch(a -> a.getAssignmentType() == AssignmentType.VENDOR);
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("task_id", t != null ? t.getId() : r.getId());
+                    m.put("task_name", r.getTaskName());
+                    m.put("project_id", r.getProject() != null ? r.getProject().getId() : 0L);
+                    m.put("estimated_duration", r.getPlannedDuration() != null ? Math.max(0, r.getPlannedDuration()) : 1);
+                    m.put("progress_at_checkpoint", 50);
+                    m.put("priority", t != null && t.getPriority() != null ? t.getPriority().name() : "MEDIUM");
+                    m.put("is_critical", Boolean.TRUE.equals(r.getWasCriticalPath()));
+                    m.put("slack_working_days", Boolean.TRUE.equals(r.getWasCriticalPath()) ? 0 : 2);
+                    m.put("predecessor_count", t != null ? dependencyRepository.findBySuccessorTaskId(t.getId()).size() : 0);
+                    m.put("successor_count", t != null ? dependencyRepository.findByPredecessorTaskId(t.getId()).size() : 0);
+                    m.put("has_resource_conflict", r.getTotalDelaysReported() != null && r.getTotalDelaysReported() > 1);
+                    m.put("worker_active_workload", assigns.size());
+                    m.put("reported_delays_count", r.getTotalDelaysReported() != null ? r.getTotalDelaysReported() : 0);
+                    m.put("vendor_involved", vendorInvolved);
+                    m.put("recorded_at", (r.getRecordedAt() != null ? r.getRecordedAt() : LocalDateTime.now()).toString());
+                    m.put("actual_duration_days", r.getActualDuration() != null ? Math.max(0, r.getActualDuration()) : 1);
+                    m.put("variance_working_days", r.getVarianceWorkingDays() != null ? r.getVarianceWorkingDays() : 0);
+                    m.put("was_delayed", Boolean.TRUE.equals(r.getIsDelayed()));
+                    return m;
+                })
+                .collect(Collectors.toList());
+
+        Map<String, Object> payload = Map.of(
+                "samples", trainingSamples,
+                "model_type", modelType != null && !modelType.isBlank() ? modelType : "logistic_regression",
+                "min_samples_override", minRequiredTrainingSamples,
+                "dataset_label", "historical_outcomes"
+        );
+        return retrain ? aiServiceClient.retrainMlModel(payload) : aiServiceClient.trainMlModel(payload);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> getMlMonitoringStatus() {
+        Optional<Long> tenantOpt = tenantAuthorizationHelper.resolveAuthorizedTenantId();
+        long completedCount = tenantOpt
+                .map(outcomeRepository::countByProjectOrganizationId)
+                .orElseGet(outcomeRepository::count);
+        Map<String, Object> status = new LinkedHashMap<>(aiServiceClient.getMlMetrics());
+        status.put("observedTaskOutcomeCount", completedCount);
+        status.put("configuredReadinessThreshold", minRequiredTrainingSamples);
+        status.put("isThresholdMet", completedCount >= minRequiredTrainingSamples);
+        return status;
+    }
+
     /**
      * Get delay risk estimates for active project tasks, strictly distinguishing deterministic status from ML risk.
      */
@@ -217,9 +295,17 @@ public class HistoricalAnalyticsService {
     public List<TaskDelayRiskDto> getProjectDelayRisk(Long projectId) {
         Project project = projectRepository.findById(projectId)
                 .orElseThrow(() -> new IllegalArgumentException("Project not found with ID: " + projectId));
+        tenantAuthorizationHelper.assertEntityBelongsToActiveTenant(project.getOrganization(), "Project");
 
         List<Task> tasks = taskRepository.findByProjectId(projectId);
         List<TaskDependency> deps = dependencyRepository.findBySuccessorTaskProjectId(projectId);
+        List<TaskAssignment> projectAssignments = assignmentRepository.findByTaskProjectId(projectId);
+        List<ResourceConflict> conflicts = conflictDetector.detectConflicts(tasks, projectAssignments);
+        Set<Long> conflictedTaskIds = new HashSet<>();
+        for (ResourceConflict c : conflicts) {
+            if (c.getTaskId1() != null) conflictedTaskIds.add(c.getTaskId1());
+            if (c.getTaskId2() != null) conflictedTaskIds.add(c.getTaskId2());
+        }
 
         CriticalPathResult cpm = null;
         try {
@@ -232,16 +318,15 @@ public class HistoricalAnalyticsService {
         long completedOutcomesCount = tenantId != null
                 ? outcomeRepository.countByProjectOrganizationId(tenantId)
                 : outcomeRepository.count();
-        boolean mlReady = completedOutcomesCount >= MIN_REQUIRED_TRAINING_SAMPLES;
+        boolean mlReady = completedOutcomesCount >= minRequiredTrainingSamples;
 
         List<TaskDelayRiskDto> results = new ArrayList<>();
 
         for (Task task : tasks) {
             if (task.getStatus() == TaskStatus.COMPLETED) {
-                continue; // Skip already completed tasks
+                continue;
             }
 
-            // 1. Authoritative Deterministic Calculation
             boolean isCritical = false;
             int slack = 0;
             if (cpm != null) {
@@ -260,30 +345,91 @@ public class HistoricalAnalyticsService {
 
             List<String> contributingFactors = new ArrayList<>();
             if (isCritical) contributingFactors.add("Task lies on the Critical Path (Float = 0 days)");
-            if (task.getPriority() == Priority.HIGH) contributingFactors.add("High priority milestone");
+            if (task.getPriority() == Priority.HIGH || task.getPriority() == Priority.CRITICAL) {
+                contributingFactors.add(task.getPriority().name() + " priority milestone");
+            }
+            if (conflictedTaskIds.contains(task.getId())) {
+                contributingFactors.add("Resource overlap conflict active");
+            }
             List<TaskDelay> delays = delayRepository.findByTaskId(task.getId());
             if (!delays.isEmpty()) contributingFactors.add(delays.size() + " delay(s) reported on this task");
 
-            // 2. ML Advisory Assessment (Governed strictly: No fabricated probabilities!)
-            TaskDelayRiskDto dto = TaskDelayRiskDto.builder()
+            Double delayScore = null;
+            Double predDuration = null;
+            Double predDeviation = null;
+            Double overloadRisk = null;
+            Double projRisk = null;
+            String mlStatus = mlReady ? "ENABLED" : "NOT_READY";
+            String riskLevel = "UNASSESSED";
+            String modelVersion = "None (Data Threshold Gate: " + completedOutcomesCount + "/" + minRequiredTrainingSamples + " completed tasks)";
+            String limitations = "Active production dataset contains " + completedOutcomesCount
+                    + " completed task records. A minimum of " + minRequiredTrainingSamples
+                    + " verified task outcomes is required before probabilistic scoring activates.";
+
+            if (mlReady) {
+                List<TaskAssignment> taskAssigns = assignmentRepository.findByTaskId(task.getId());
+                Map<String, Object> features = new LinkedHashMap<>();
+                features.put("task_id", task.getId());
+                features.put("task_name", task.getName());
+                features.put("project_id", projectId);
+                features.put("estimated_duration", task.getEstimatedDuration() != null ? task.getEstimatedDuration() : 1);
+                features.put("progress", task.getProgress() != null ? task.getProgress() : 0);
+                features.put("priority", task.getPriority() != null ? task.getPriority().name() : "MEDIUM");
+                features.put("is_critical", isCritical);
+                features.put("slack_working_days", slack);
+                features.put("predecessor_count", dependencyRepository.findBySuccessorTaskId(task.getId()).size());
+                features.put("successor_count", dependencyRepository.findByPredecessorTaskId(task.getId()).size());
+                features.put("has_resource_conflict", conflictedTaskIds.contains(task.getId()));
+                features.put("worker_active_workload", taskAssigns.size());
+                features.put("reported_delays_count", delays.size());
+                features.put("vendor_involved", taskAssigns.stream().anyMatch(a -> a.getAssignmentType() == AssignmentType.VENDOR));
+
+                Map<String, Object> mlResp = aiServiceClient.predictMlDelayRisk(features, completedOutcomesCount);
+                String aiStatus = String.valueOf(mlResp.getOrDefault("status", "NOT_READY"));
+                if ("EVALUATED".equalsIgnoreCase(aiStatus) || "ENABLED".equalsIgnoreCase(aiStatus)) {
+                    delayScore = toDoubleOrNull(mlResp.get("delay_risk_score"));
+                    predDuration = toDoubleOrNull(mlResp.get("predicted_duration_days"));
+                    predDeviation = toDoubleOrNull(mlResp.get("predicted_schedule_deviation_days"));
+                    overloadRisk = toDoubleOrNull(mlResp.get("resource_overload_risk"));
+                    projRisk = toDoubleOrNull(mlResp.get("project_completion_risk"));
+                    mlStatus = aiStatus;
+                    riskLevel = String.valueOf(mlResp.getOrDefault("risk_level", "UNASSESSED"));
+                    modelVersion = String.valueOf(mlResp.getOrDefault("model_version", "v1.1-historical"));
+                    limitations = String.valueOf(mlResp.getOrDefault("limitations", "ML estimates remain advisory."));
+                } else {
+                    mlStatus = aiStatus;
+                    limitations = String.valueOf(mlResp.getOrDefault("limitations", limitations));
+                }
+            }
+
+            results.add(TaskDelayRiskDto.builder()
                     .taskId(task.getId())
                     .taskName(task.getName())
                     .projectId(projectId)
                     .deterministicScheduleStatus(scheduleStatus)
                     .deterministicSlackDays(slack)
                     .isOnCriticalPath(isCritical)
-                    .mlPredictionStatus(mlReady ? "ENABLED" : "NOT_READY")
-                    .delayRiskScore(null) // Governed: Not fabricated when training data is below gate
-                    .riskLevel(mlReady ? "EVALUATED" : "UNASSESSED")
-                    .modelVersion(mlReady ? "task_delay_risk_v1.0" : "None (Data Threshold Gate: " + completedOutcomesCount + "/" + MIN_REQUIRED_TRAINING_SAMPLES + " completed tasks)")
+                    .mlPredictionStatus(mlStatus)
+                    .delayRiskScore(delayScore)
+                    .predictedDurationDays(predDuration)
+                    .predictedScheduleDeviationDays(predDeviation)
+                    .resourceOverloadRisk(overloadRisk)
+                    .projectCompletionRisk(projRisk)
+                    .riskLevel(riskLevel)
+                    .modelVersion(modelVersion)
                     .contributingFactors(contributingFactors)
-                    .limitations(mlReady ? "Model trained on historical dataset" : "Active production dataset contains " + completedOutcomesCount + " completed task records. A minimum of " + MIN_REQUIRED_TRAINING_SAMPLES + " verified task outcomes is required to train a reliable Scikit-Learn baseline. Model training pipeline is validated on test fixtures in ai-service/app/ml/.")
+                    .limitations(limitations)
                     .assessedAt(LocalDateTime.now())
-                    .build();
-
-            results.add(dto);
+                    .build());
         }
 
         return results;
+    }
+
+    private Double toDoubleOrNull(Object val) {
+        if (val instanceof Number n) {
+            return n.doubleValue();
+        }
+        return null;
     }
 }

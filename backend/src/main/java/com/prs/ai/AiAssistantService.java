@@ -7,6 +7,7 @@ import com.prs.entity.AssistantChatMessage;
 import com.prs.entity.Project;
 import com.prs.repository.AssistantChatMessageRepository;
 import com.prs.repository.ProjectRepository;
+import com.prs.tenant.TenantAuthorizationHelper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -25,6 +26,7 @@ public class AiAssistantService {
     private final ProjectContextBuilder projectContextBuilder;
     private final ScenarioSimulationEngine simulationEngine;
     private final AiServiceClient aiServiceClient;
+    private final TenantAuthorizationHelper tenantAuthorizationHelper;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -32,17 +34,16 @@ public class AiAssistantService {
     public AiChatResponseDto chat(Long projectId, String username, String userMessage) {
         Project project = projectRepository.findById(projectId)
                 .orElseThrow(() -> new IllegalArgumentException("Project not found: " + projectId));
+        tenantAuthorizationHelper.assertEntityBelongsToActiveTenant(project.getOrganization(), "Project");
 
-        if (userMessage == null || userMessage.trim().isEmpty()) {
-            throw new IllegalArgumentException("User message cannot be empty");
-        }
+        String cleanedMessage = sanitizeUserPrompt(userMessage);
 
         // 1. Save user message
         AssistantChatMessage userMsg = new AssistantChatMessage();
         userMsg.setProject(project);
         userMsg.setUsername(username != null ? username : "User");
         userMsg.setRole("user");
-        userMsg.setContent(userMessage.trim());
+        userMsg.setContent(cleanedMessage);
         userMsg.setHypothetical(false);
         chatMessageRepository.save(userMsg);
 
@@ -59,7 +60,7 @@ public class AiAssistantService {
         // 4. Prepare payload for Python AI service
         Map<String, Object> payload = new HashMap<>();
         payload.put("projectContext", projectContext);
-        payload.put("userMessage", userMessage.trim());
+        payload.put("userMessage", cleanedMessage);
         payload.put("conversationHistory", conversationHistory);
 
         // 5. Call AI service
@@ -101,6 +102,7 @@ public class AiAssistantService {
     public ScenarioSimulationResponseDto simulateScenario(Long projectId, String username, ScenarioSimulationRequestDto request) {
         Project project = projectRepository.findById(projectId)
                 .orElseThrow(() -> new IllegalArgumentException("Project not found: " + projectId));
+        tenantAuthorizationHelper.assertEntityBelongsToActiveTenant(project.getOrganization(), "Project");
 
         // 1. Calculate deterministic simulation without saving
         ScenarioSimulationResponseDto simResult = simulationEngine.simulate(projectId, request);
@@ -157,6 +159,9 @@ public class AiAssistantService {
 
     @Transactional(readOnly = true)
     public List<AiChatMessageDto> getHistory(Long projectId, String username) {
+        Project project = projectRepository.findById(projectId)
+                .orElseThrow(() -> new IllegalArgumentException("Project not found: " + projectId));
+        tenantAuthorizationHelper.assertEntityBelongsToActiveTenant(project.getOrganization(), "Project");
         return chatMessageRepository.findByProjectIdAndUsernameOrderByCreatedAtAsc(projectId, username)
                 .stream()
                 .map(this::mapToDto)
@@ -165,7 +170,21 @@ public class AiAssistantService {
 
     @Transactional
     public void clearHistory(Long projectId, String username) {
+        Project project = projectRepository.findById(projectId)
+                .orElseThrow(() -> new IllegalArgumentException("Project not found: " + projectId));
+        tenantAuthorizationHelper.assertEntityBelongsToActiveTenant(project.getOrganization(), "Project");
         chatMessageRepository.deleteByProjectIdAndUsername(projectId, username);
+    }
+
+    private String sanitizeUserPrompt(String rawPrompt) {
+        if (rawPrompt == null || rawPrompt.trim().isEmpty()) {
+            throw new IllegalArgumentException("User message cannot be empty");
+        }
+        String sanitized = rawPrompt.replaceAll("[\\p{Cntrl}&&[^\r\n\t]]", " ").trim();
+        if (sanitized.length() > 2000) {
+            sanitized = sanitized.substring(0, 2000);
+        }
+        return sanitized;
     }
 
     private AiChatMessageDto mapToDto(AssistantChatMessage m) {

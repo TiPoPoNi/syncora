@@ -12,6 +12,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api")
@@ -39,10 +40,30 @@ public class HistoricalAnalyticsController {
     }
 
     @GetMapping("/projects/{projectId}/delay-risk")
-    @PreAuthorize("hasAnyRole('ADMIN', 'PROJECT_MANAGER', 'WORKER', 'CLIENT')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER', 'TEAM_MEMBER', 'WORKER', 'CLIENT')")
     public ResponseEntity<List<TaskDelayRiskDto>> getProjectDelayRisk(
             @PathVariable Long projectId) {
         List<TaskDelayRiskDto> riskList = analyticsService.getProjectDelayRisk(projectId);
         return ResponseEntity.ok(riskList);
+    }
+
+    @PostMapping("/analytics/ml/train")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER')")
+    public ResponseEntity<Map<String, Object>> trainMlModel(
+            @RequestParam(defaultValue = "logistic_regression") String modelType) {
+        return ResponseEntity.ok(analyticsService.triggerMlTraining(modelType, false));
+    }
+
+    @PostMapping("/analytics/ml/retrain")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER')")
+    public ResponseEntity<Map<String, Object>> retrainMlModel(
+            @RequestParam(defaultValue = "logistic_regression") String modelType) {
+        return ResponseEntity.ok(analyticsService.triggerMlTraining(modelType, true));
+    }
+
+    @GetMapping("/analytics/ml/metrics")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ORGANIZATION_OWNER', 'ORGANIZATION_ADMIN', 'PROJECT_MANAGER', 'TEAM_MEMBER', 'WORKER')")
+    public ResponseEntity<Map<String, Object>> getMlMonitoringMetrics() {
+        return ResponseEntity.ok(analyticsService.getMlMonitoringStatus());
     }
 }
