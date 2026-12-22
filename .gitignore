@@ -48,6 +48,14 @@ yarn-error.log*
 .env.*
 !.env.example
 
+# Generated local runtime & test artifacts
+backend/data/
+*.db
+*.sqlite
+frontend/playwright-report/
+frontend/test-results/
+frontend/.auth/
+
 # OS
 .DS_Store
 Thumbs.db
