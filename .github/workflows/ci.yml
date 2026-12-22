@@ -365,15 +365,19 @@ jobs:
     environment: production
     steps:
       - name: Trigger Production Deploy Webhook
-        if: ${{ secrets.DEPLOY_HOOK_URL != '' }}
+        env:
+          DEPLOY_HOOK_URL: ${{ secrets.DEPLOY_HOOK_URL }}
+        if: env.DEPLOY_HOOK_URL != ''
         run: |
-          curl -fsSL -X POST "${{ secrets.DEPLOY_HOOK_URL }}"
+          curl -fsSL -X POST "$DEPLOY_HOOK_URL"
 
       - name: Post-Deployment Health Verification
-        if: ${{ secrets.PROD_BACKEND_HEALTH_URL != '' }}
+        env:
+          PROD_BACKEND_HEALTH_URL: ${{ secrets.PROD_BACKEND_HEALTH_URL }}
+        if: env.PROD_BACKEND_HEALTH_URL != ''
         run: |
           for i in $(seq 1 12); do
-            if curl -fsS "${{ secrets.PROD_BACKEND_HEALTH_URL }}"; then
+            if curl -fsS "$PROD_BACKEND_HEALTH_URL"; then
               echo "Backend readiness probe succeeded!"
               exit 0
             fi

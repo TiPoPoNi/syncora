@@ -6,9 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+  contents: write
 
 concurrency:
   group: 'pages'
@@ -16,13 +14,12 @@ concurrency:
 
 jobs:
   deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -43,15 +40,21 @@ jobs:
           cd frontend
           npm run build
           cp dist/index.html dist/404.html
+          touch dist/.nojekyll
 
-      - name: Setup Pages
-        uses: actions/configure-pages@v5
-
-      - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: 'frontend/dist'
-
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
+      - name: Publish Static Demo to gh-pages Branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin gh-pages:gh-pages || git branch gh-pages
+          git worktree add ../gh-pages-work gh-pages
+          find ../gh-pages-work -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
+          cp -r frontend/dist/. ../gh-pages-work/
+          cd ../gh-pages-work
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to deploy to gh-pages."
+          else
+            git commit -m "chore: deploy SYNCORA static demo (${GITHUB_SHA::7})"
+            git push origin gh-pages
+          fi
